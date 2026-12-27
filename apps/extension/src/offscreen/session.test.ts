@@ -67,6 +67,7 @@ class Connection {
     this.online = false
     this.callbacks.onStatus('offline')
   }
+  connect = vi.fn()
   start() {
     this.callbacks.onStatus('connecting')
     this.online = true
@@ -510,6 +511,50 @@ describe('room-to-player coordination', () => {
     tick(EMPTY_ROOM_MS + 1)
     expect(leave).toHaveBeenCalledTimes(1)
   })
+
+  it('keeps reauthentication stable through retries and immediately retries a verified connection', () => {
+    const { session, leave, tick } = setup()
+    wire.disconnect()
+    wire.callbacks.onStatus('connecting')
+    expect(session.view().connection).toBe('offline')
+    session.handle({ type: 'access-ready' })
+    expect(wire.connect).toHaveBeenCalledOnce()
+    wire.start()
+    wire.acknowledge()
+    session.handle({ type: 'access-ready' })
+    expect(wire.connect).toHaveBeenCalledOnce()
+    tick(1000)
+    expect(leave).not.toHaveBeenCalled()
+  })
+
+  it('clears a disconnected room with no player even when upgrades keep failing', async () => {
+    const { session, leave, tick } = setup()
+    wire.disconnect()
+    await session.action({ action: 'detach' })
+    tick(EMPTY_ROOM_MS - 1)
+    wire.callbacks.onStatus('connecting')
+    wire.disconnect()
+    expect(leave).not.toHaveBeenCalled()
+    tick(1)
+    expect(leave).toHaveBeenCalledOnce()
+  })
+
+  it.each(['detach', 'close'])(
+    'counts only time without a player after offline %s',
+    async (event) => {
+      const { session, leave, tick } = setup()
+      wire.disconnect()
+      tick(EMPTY_ROOM_MS + 1)
+      expect(leave).not.toHaveBeenCalled()
+      if (event === 'detach') await session.action({ action: 'detach' })
+      else session.handle({ type: 'tab', tabId: video.tabId, event: 'closed' })
+      expect(session.selection.current).toBeUndefined()
+      tick(EMPTY_ROOM_MS - 1)
+      expect(leave).not.toHaveBeenCalled()
+      tick(1)
+      expect(leave).toHaveBeenCalledOnce()
+    },
+  )
 
   it('expires a solo room after detaching offline and reconnecting without a player', async () => {
     const { session, leave, tick } = setup()

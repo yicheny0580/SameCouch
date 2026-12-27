@@ -5,6 +5,7 @@ import { Writable } from 'node:stream'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { validateStoreArchive } from '../scripts/artifacts'
+import { accessOrigin, expectedLogin } from '../scripts/check-access'
 import { checkDeployment } from '../scripts/check-deployment'
 import { releaseConfig } from '../scripts/release-config'
 import { triggerAction } from './chromium'
@@ -21,6 +22,7 @@ if (!config.out || process.env.DEBUG || process.env.PWDEBUG)
 const extension = resolve(config.out, 'extension')
 const example = 'https://www.w3.org/2010/05/video/mediaevents.html'
 const timeout = 20_000
+const browserLogin = process.env.SAMECOUCH_BROWSER_LOGIN === '1'
 
 // Keep email and PIN off the command line, disk, diagnostic logs and shell history.
 async function prompt(label: string) {
@@ -51,23 +53,38 @@ async function signInProfile(profile: BrowserContext, role: string) {
   try {
     await page.goto(signIn)
     const login = new URL(page.url())
-    if (
-      login.protocol !== 'https:' ||
-      !/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(login.host) ||
-      !login.pathname.startsWith('/cdn-cgi/access/login/' + new URL(signIn).hostname)
-    )
-      throw new Error()
-    const email = page.locator('input[name=email]')
-    await email.waitFor()
-    await email.fill(await prompt(role + ' approved email'))
-    await page.locator('button[form=totp-form]').click()
-    await page.waitForLoadState('domcontentloaded')
-    const code = page.locator('input[name=code], input[autocomplete=one-time-code]').first()
-    await code.waitFor()
-    if (new URL(page.url()).origin !== login.origin) throw new Error()
-    await code.fill(await prompt(role + ' one-time PIN'))
-    await code.press('Enter')
-    await page.waitForURL(signIn)
+    const tenant = accessOrigin()
+    if (!expectedLogin(login, new URL(signIn), tenant)) throw new Error()
+    if (browserLogin) {
+      await page.bringToFront()
+      console.log(
+        role + ' profile ready. Complete the email and PIN in its temporary browser window.',
+      )
+      await page.waitForURL(signIn, { timeout: 600_000 })
+    } else {
+      async function enter(input: Locator, label: string) {
+        const value = await prompt(role + ' ' + label)
+        const destination = await input.evaluate((node: HTMLInputElement) => node.form?.action)
+        if (
+          new URL(page.url()).origin !== tenant ||
+          !destination ||
+          new URL(destination).origin !== tenant
+        )
+          throw new Error()
+        await input.fill(value)
+      }
+      const email = page.locator('input[name=email]')
+      await email.waitFor()
+      await enter(email, 'approved email')
+      await page.locator('button[form=totp-form]').click()
+      await page.waitForLoadState('domcontentloaded')
+      const code = page.locator('input[name=code], input[autocomplete=one-time-code]').first()
+      await code.waitFor()
+      if (new URL(page.url()).origin !== login.origin) throw new Error()
+      await enter(code, 'one-time PIN')
+      await code.press('Enter')
+      await page.waitForURL(signIn)
+    }
     await expect(page.getByRole('heading', { name: 'Signed in to SameCouch' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Install for Chrome' })).toHaveAttribute(
       'href',
@@ -86,10 +103,15 @@ async function signInProfile(profile: BrowserContext, role: string) {
 async function cleanProfile() {
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
-    headless: true,
+    headless: !browserLogin,
     viewport: null,
     chromiumSandbox: process.platform !== 'linux' || process.getuid?.() !== 0,
-    args: ['--disable-gpu', '--mute-audio', '--enable-unsafe-extension-debugging'],
+    args: [
+      ...(!browserLogin ? ['--disable-gpu'] : []),
+      '--mute-audio',
+      '--enable-unsafe-extension-debugging',
+      ...(!browserLogin && process.platform === 'darwin' ? ['--disable-audio-output'] : []),
+    ],
     ignoreDefaultArgs: [
       '--disable-extensions',
       '--disable-background-timer-throttling',
@@ -161,8 +183,12 @@ async function enterFromInvite(guest: BrowserContext, link: string) {
   const installLink = page.locator('[data-install]')
   await expect(installLink).toHaveAttribute('href', signIn)
   await expect(installLink).toBeVisible()
+  const login = page.locator('[data-login]')
+  await expect(login).toBeHidden()
   const documentStart = await page.evaluate(() => performance.timeOrigin)
   const installed = await install(guest)
+  await expect(login).toHaveAttribute('href', signIn)
+  await expect(login).toBeVisible()
   await page.locator('[data-join]').click()
   await page.waitForFunction(() => !location.hash)
   assert.equal(await page.evaluate(() => performance.timeOrigin), documentStart)

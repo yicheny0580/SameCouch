@@ -171,6 +171,8 @@ export class Transport implements RoomTransport {
 
   private status(state: ConnectionState, reason?: string) {
     if (this.disposed) return
+    // Keep the sign-in tab and its listeners alive across background retries.
+    if (state === 'connecting' && this.state === 'offline') return
     this.state = state
     this.clockReady = false
     this.probe = undefined

@@ -18,6 +18,11 @@ if (button?.hidden && window === window.top && location.origin === SAMECOUCH_JOI
       void chrome.runtime
         .sendMessage({ to: 'sw', type: 'join', href: link })
         .then((ok) => {
+          if (ok === 'sign-in') {
+            if (status)
+              status.textContent = 'Sign in from the side panel, then choose Join room here.'
+            return
+          }
           if (!ok) throw new Error()
           history.replaceState(null, '', location.pathname)
           if (status) status.textContent = 'Choose a video in the side panel.'

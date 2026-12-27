@@ -2,6 +2,13 @@ import './style.css'
 
 declare const SAMECOUCH_SIGN_IN: string
 const install = document.querySelector<HTMLAnchorElement>('[data-install]')
+// Previously submitted builds hide the install link once the extension is
+// present. Keep a separate sign-in available alongside the Join room action.
+const login = document.querySelector<HTMLAnchorElement>('[data-login]')
+if (login && SAMECOUCH_SIGN_IN) {
+  login.href = SAMECOUCH_SIGN_IN
+  login.hidden = false
+}
 const status = document.querySelector<HTMLElement>('[data-status]')
 // The page does not read the key. Only the extension handles the fragment.
 if (install && status && document.querySelector<HTMLButtonElement>('[data-join]')?.hidden) {

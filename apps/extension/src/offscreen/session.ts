@@ -4,6 +4,7 @@ import type { Media, Operation, Presence, Room } from '@samecouch/protocol/messa
 import {
   active,
   canControl,
+  EMPTY_ROOM_MS,
   holds,
   LOST_PLAYER_GRACE_MS,
   MAX_MISSING_MS,
@@ -52,6 +53,7 @@ export class Session {
   private detectedAd = false
   private notice?: string
   private reconnectNotice?: string
+  private offlineEmptySince?: number
   private localTime?: number
   private detail?: string
   private offer?: CodeOffer
@@ -144,6 +146,7 @@ export class Session {
     if (this.notice === recoveryPause && (room.intent || before.anchor?.rev !== room.anchor?.rev))
       this.notice = undefined
     if (!t.ready) {
+      this.trackOfflineEmpty()
       this.connectedAt = 0
       this.requested = undefined
       this.pendingMedia = undefined
@@ -153,6 +156,7 @@ export class Session {
       this.effects.changed()
       return
     }
+    this.offlineEmptySince = undefined
     if (!this.connectedAt) {
       this.connectedAt = Date.now()
       this.reconnectNotice = undefined
@@ -286,6 +290,7 @@ export class Session {
     this.aligning = false
     this.staged = undefined
     this.restorePlayer = undefined
+    this.offlineEmptySince = undefined
     // Discovering a new element does not prove it can load. Preserve a running
     // recovery deadline until the driver reports something besides buffering.
     if (this.self && active(this.self.state)) this.lostAt ??= Date.now()
@@ -405,7 +410,14 @@ export class Session {
     this.transport.dispatch({ kind: 'advance', episode: this.room.episode, mediaId: next.mediaId })
   }
 
+  private trackOfflineEmpty() {
+    if (this.selection.current || this.selection.pending || this.restorePlayer)
+      this.offlineEmptySince = undefined
+    else if (this.transport.state === 'offline') this.offlineEmptySince ??= Date.now()
+  }
+
   private missing() {
+    this.trackOfflineEmpty()
     this.manualAd = false
     this.detectedAd = false
     this.aligning = false
@@ -534,7 +546,9 @@ export class Session {
 
   handle(event: Exclude<Input, { type: 'panel' | 'restore' }>) {
     const s = this.selection
-    if (event.type === 'tab') {
+    if (event.type === 'access-ready') {
+      if (!this.closed && this.transport.state === 'offline') this.transport.client.connect()
+    } else if (event.type === 'tab') {
       if (
         this.restorePlayer?.tabId === event.tabId &&
         (event.event === 'closed' || event.event === 'discarded')
@@ -564,7 +578,13 @@ export class Session {
   tick() {
     this.transport.tick()
     const current = Date.now()
-    if (this.closed || !this.transport.ready) return
+    if (this.closed) return
+    if (!this.transport.ready) {
+      this.trackOfflineEmpty()
+      if (this.offlineEmptySince !== undefined && current - this.offlineEmptySince >= EMPTY_ROOM_MS)
+        this.effects.leave('Room disconnected for 10 minutes without a player.')
+      return
+    }
     if (roomExpired(this.room, this.now)) {
       this.effects.leave('Room expired after 10 minutes without a player.')
       return
@@ -658,6 +678,7 @@ export class Session {
       case 'detach':
         this.restorePlayer = undefined
         s.detach()
+        this.trackOfflineEmpty()
         this.lostAt = undefined
         this.presence('away')
         break

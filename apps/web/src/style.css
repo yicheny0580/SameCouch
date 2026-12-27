@@ -90,6 +90,9 @@ footer {
 a {
   color: var(--accent);
 }
+[data-join][hidden] ~ footer [data-login] {
+  display: none;
+}
 [hidden] {
   display: none !important;
 }

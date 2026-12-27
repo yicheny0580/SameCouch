@@ -1,4 +1,5 @@
 import { canonicalMediaId } from '@samecouch/protocol'
+import { checkAccess } from './access'
 import { frameInput, route } from './driver'
 import type { Input, PanelMessage, Resume, RouterMessage } from '../shared'
 
@@ -72,10 +73,12 @@ async function forward(event: Input) {
 async function joinFromLanding(url: URL, tab: chrome.tabs.Tab) {
   // Opening the panel needs the original user activation, before any awaits.
   const opened = chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {})
+  if (!(await checkAccess())) return 'sign-in'
   const profile = await chrome.storage.local.get('nickname')
   const name = typeof profile.nickname === 'string' ? profile.nickname : 'Guest'
   await deliver({ to: 'sw', type: 'panel', intent: { action: 'join', name, value: url.href } })
   await opened
+  return true
 }
 
 chrome.runtime.onMessage.addListener((raw: unknown, sender, reply) => {
@@ -89,7 +92,12 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, reply) => {
     else if (raw.type === 'engine-error') operation = chrome.offscreen.closeDocument()
     else operation = route(raw as RouterMessage, deliver)
   } else if (raw.to === 'sw' && 'type' in raw) {
-    if (raw.type === 'panel' && path === panel) {
+    if (raw.type === 'access' && path === panel) {
+      operation = checkAccess().then((ready) => {
+        if (ready) void forward({ type: 'access-ready' }).catch(() => {})
+        return ready
+      })
+    } else if (raw.type === 'panel' && path === panel) {
       operation = deliver(raw as PanelMessage)
     } else if (
       raw.type === 'join' &&

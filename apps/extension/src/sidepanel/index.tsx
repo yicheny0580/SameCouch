@@ -6,6 +6,7 @@ import type { PanelState } from '../shared'
 import { Brand, type Run } from './common'
 import { listen, send } from './api'
 import { Welcome } from './welcome'
+import { Access } from './access'
 import { Chat, Invite, People } from './social'
 import { Alignment, Attachment, Settings, Watch } from './watch'
 
@@ -72,6 +73,7 @@ function App() {
       )}
       {active ? (
         <main className="room" key={active.id}>
+          {active.connection === 'offline' && <Access reconnecting />}
           {snapshot.sessions.length > 1 && (
             <select
               aria-label="Current room"
@@ -107,7 +109,9 @@ function App() {
           </footer>
         </main>
       ) : (
-        <Welcome state={snapshot} run={run} />
+        <Access>
+          <Welcome state={snapshot} run={run} />
+        </Access>
       )}
     </div>
   )

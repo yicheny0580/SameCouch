@@ -149,7 +149,10 @@ export class RoomClient {
       this.options.onStatus('closed', reason)
       return
     }
-    const delay = Math.min(15_000, 400 * 2 ** this.failures++) * (0.75 + Math.random() / 2)
+    // A rejected upgrade (including a sign-in redirect) has no challenge.
+    // Keep recovery fast for brief outages, then back off for long denials.
+    const limit = connection.session ? 15_000 : 60_000
+    const delay = Math.min(limit, 400 * 2 ** this.failures++) * (0.75 + Math.random() / 2)
     this.retry = setTimeout(() => this.connect(), delay)
     this.options.onStatus('offline', reason || 'Reconnecting')
   }

@@ -80,6 +80,7 @@ export interface PanelMessage {
 }
 export type Input =
   | PanelMessage
+  | { type: 'access-ready' }
   | { type: 'restore'; sessions: Resume[] }
   | {
       type: 'tab'

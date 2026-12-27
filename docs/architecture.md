@@ -15,6 +15,12 @@
 
 The [Chrome offscreen API](https://developer.chrome.com/docs/extensions/reference/api/offscreen) is used with the worker reason. The document handles runtime messages. The worker performs room computation. The panel never owns a socket. The [toolbar action](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab) grants temporary access to the current tab’s origin. An embedded host can require a second, user-approved grant. The Store build has one required site, the invite host. The local build grants both loopback origins for the fixtures.
 
+## Hosted access
+
+The [private beta](access.md) uses a separate admission check before room authentication. Chrome opens a fixed sign-in URL in a normal tab. Cloudflare Access sends a one-time PIN and sets an HttpOnly cookie. The service worker can check a short-lived WebSocket at `/v1/session` without opening a room. The invitation page does not redirect to login. A signed-out join keeps its fragment until the person returns and chooses Join room.
+
+The edge checks the cookie on every upgrade. The Worker requires the configured hostname, a Chrome extension origin, the correct Access audience and a verified email on the production list. It forwards a lease with the expiry and policy revision to the Durable Object. The object never receives the user's cookie or email. On the next room event it retires any sockets with expired or obsolete leases. The existing invitation and pairing protocols still authorize each room separately. An offline room keeps its verification UI between retries. Failed upgrades back off to roughly one attempt a minute. Sign-in immediately retries offline rooms. A disconnected profile with no player drops its local session after ten minutes.
+
 ## From a click to a new frame
 
 1. The isolated script reports a likely user action only after a trusted recent gesture and the matching native media event. It suppresses startup events, action echoes and programmatic seeks. A panel command can also originate directly in the extension.
