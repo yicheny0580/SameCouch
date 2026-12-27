@@ -86,13 +86,15 @@ export async function measureGroup(players: Locator[]) {
 }
 
 export async function expectTogether(left: Friend, right: Friend) {
-  const samples: Array<Awaited<ReturnType<typeof measureGap>> & { roomTime: string[] }> = []
+  const samples: Array<Awaited<ReturnType<typeof measureGap>> & { roomTime: number[] }> = []
   try {
     await expect
       .poll(async () => {
         const result = await measureGap(left.video, right.video)
         const roomTime = await Promise.all(
-          [left, right].map((friend) => friend.panel.getByTestId('seek').inputValue()),
+          [left, right].map(async (friend) =>
+            Number(await friend.panel.getByTestId('seek').inputValue()),
+          ),
         )
         samples.push({ ...result, roomTime })
         return result.median ?? Infinity
@@ -100,6 +102,7 @@ export async function expectTogether(left: Friend, right: Friend) {
       .toBeLessThanOrEqual(0.15)
   } catch (error) {
     // Keep only the media clocks and playback flags. Never attach private room state.
+    if (process.env.CI) console.warn('Playback clocks', JSON.stringify(samples))
     await test.info().attach('playback-clocks', {
       body: JSON.stringify(samples, null, 2),
       contentType: 'application/json',

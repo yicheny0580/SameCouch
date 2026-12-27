@@ -26,6 +26,7 @@ export class Driver implements MediaDriver<DriverSync> {
   private autoplay: Autoplay
   private awaitingSite = false
   private markerTimer?: number
+  private resumeTimer?: number
   private readonly originalPitch: boolean
   private appliedRate: number | undefined
   private originalPreload?: string
@@ -107,6 +108,7 @@ export class Driver implements MediaDriver<DriverSync> {
       () =>
         this.valid() &&
         this.goal.playing &&
+        this.resumeTimer === undefined &&
         !this.beforeStart(performance.now()) &&
         !this.quarantined() &&
         !this.ended,
@@ -190,8 +192,14 @@ export class Driver implements MediaDriver<DriverSync> {
     this.markerTimer = undefined
   }
 
+  private cancelResume() {
+    clearTimeout(this.resumeTimer)
+    this.resumeTimer = undefined
+  }
+
   private readonly reset = (): void => {
     this.cancelMarkerWait()
+    this.cancelResume()
     this.active = false
     // An edited local offset may arrive during quarantine or before metadata.
     // Consume it once the player can actually apply the adjustment.
@@ -391,6 +399,7 @@ export class Driver implements MediaDriver<DriverSync> {
   }
 
   tick(): void {
+    this.cancelResume()
     if (!this.valid()) {
       this.reset()
       if (this.ownsMedia()) this.restoreSettings()
@@ -461,6 +470,15 @@ export class Driver implements MediaDriver<DriverSync> {
     const timeline = this.entry.stitched?.current ? this.entry.stitched.timeline : undefined
     const target =
       timeline && !this.supersedeSeek ? timeline.resume(projected, video.currentTime) : projected
+    // A late ad marker can leave this paused player at a later first movie
+    // frame than the room. Start when the projection reaches that frame.
+    // Recheck every new goal so a pause, seek or detach wins over the timer.
+    if (playing && target > projected && video.paused && !video.seeking && video.readyState >= 3) {
+      const ms = Math.ceil(((target - projected) * 1000) / goal.rate)
+      this.resumeTimer = window.setTimeout(() => this.tick(), ms)
+      this.report('ready')
+      return
+    }
     const content = timeline?.content(video.currentTime) ?? video.currentTime
     const length = duration(video)
     const contentLength = timeline?.content(length) ?? length
@@ -549,6 +567,7 @@ export class Driver implements MediaDriver<DriverSync> {
     this.closed = true
     this.listeners.abort()
     this.cancelMarkerWait()
+    this.cancelResume()
     this.cancelPublish()
     if (restore && this.ownsMedia()) {
       if (pause && !this.quarantined()) pauseLocal(this.video)

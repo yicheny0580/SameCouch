@@ -111,8 +111,56 @@ function waitingPlayer(rate = 1) {
     driver.close(false)
     stream.close()
   }
-  return { video, hold, reports, driver, close }
+  return { video, hold, reports, driver, stream, close }
 }
+
+function atLateExit(rate = 1) {
+  const player = waitingPlayer(rate)
+  const { driver, hold, video, stream } = player
+  vi.advanceTimersByTime(250)
+  // This player revealed its layer 160 ms after the room stopped. Both
+  // markers moved by the same amount. The break still lasted 15 seconds.
+  stream.timeline.record(79.46, 94.46)
+  video.currentTime = 94.46
+  const resume = { ...hold, at: Date.now(), adWait: false, playing: true }
+  const play = vi.spyOn(video, 'play').mockResolvedValue(undefined)
+  driver.update(resume)
+  return { ...player, resume, play }
+}
+
+it.each([1, 2])('starts the far side of an insert when its frame is due at %sx', (rate) => {
+  const { driver, resume, video, play, reports, close } = atLateExit(rate)
+  expect(play).not.toHaveBeenCalled()
+  expect(reports.at(-1)?.state).toBe('ready')
+  vi.advanceTimersByTime(40)
+  driver.update(resume)
+  vi.advanceTimersByTime(160 / rate - 41)
+  expect(play).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(2)
+  expect(play).toHaveBeenCalledOnce()
+  expect(video.currentTime).toBe(94.46)
+  expect(video.playbackRate).toBe(rate)
+  expect(reports.every((r) => !r.action)).toBe(true)
+  close()
+})
+
+it.each(['pause', 'seek', 'close'])('cancels a pending post-ad start on %s', (change) => {
+  const { driver, resume, video, play, close } = atLateExit()
+  vi.advanceTimersByTime(50)
+  if (change === 'close') close()
+  else {
+    driver.update({
+      ...resume,
+      at: Date.now(),
+      playing: false,
+      ...(change === 'seek' ? { target: 42, seekRev: 2 } : {}),
+    })
+    if (change === 'seek') expect(video.currentTime).toBe(42)
+  }
+  vi.advanceTimersByTime(500)
+  expect(play).not.toHaveBeenCalled()
+  close()
+})
 
 it.each([1, 2])('allows only one tick for the layer at rate %s and never invents an ad', (rate) => {
   const { video, hold, reports, driver, close } = waitingPlayer(rate)

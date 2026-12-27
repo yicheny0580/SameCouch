@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test'
-import { connect, measureGap, movie, position, test } from './friends'
+import { connect, expectTogether, measureGap, movie, position, test } from './friends'
 
 async function seek(slider: Locator, seconds: number) {
   await slider.fill(String(seconds))
@@ -203,25 +203,27 @@ async function switchToInserts(friends: { video: Locator; panel: Page }[], first
   }
 }
 
-test('nearby ad markers start together even when one site layer appears six frames late', async ({
-  pair,
-}) => {
-  const { mia, sam } = await pair('/ads')
-  await switchToInserts([mia, sam], 0.12)
-  const timeline = mia.panel.getByTestId('seek')
-  await seek(timeline, 10)
-  for (const v of [mia.video, sam.video]) await expect.poll(() => position(v)).toBeCloseTo(10, 1)
-  await mia.panel.getByTestId('play').click()
-  await expect(sam.panel.getByTestId('ad-toggle')).toHaveText('Ad detected')
-  await expect(mia.panel.getByTestId('ad-toggle')).toHaveText('Ad detected', { timeout: 1500 })
-  for (const v of [mia.video, sam.video]) await expect(v).toHaveJSProperty('paused', false)
-  await expect.poll(() => position(mia.video)).toBeGreaterThan(22)
-  expect(Math.abs(Number(await timeline.inputValue()) - 12)).toBeLessThan(0.3)
-  for (const viewer of [mia, sam]) await expect(viewer.panel.getByTestId('ad-toggle')).toBeEnabled()
-  await expect
-    .poll(async () => (await measureGap(mia.video, sam.video)).median ?? Infinity)
-    .toBeLessThanOrEqual(0.15)
-})
+for (const frames of [6, 8]) {
+  test(`nearby ad markers overlap and resume together when a layer is ${frames} frames late`, async ({
+    pair,
+  }) => {
+    const { mia, sam } = await pair('/ads')
+    // The fixture runs at 50 fps. Delay both edges, preserving the length of the insert.
+    await switchToInserts([mia, sam], frames / 50)
+    const timeline = mia.panel.getByTestId('seek')
+    await seek(timeline, 10)
+    for (const v of [mia.video, sam.video]) await expect.poll(() => position(v)).toBeCloseTo(10, 1)
+    await mia.panel.getByTestId('play').click()
+    await expect(sam.panel.getByTestId('ad-toggle')).toHaveText('Ad detected')
+    await expect(mia.panel.getByTestId('ad-toggle')).toHaveText('Ad detected', { timeout: 1500 })
+    for (const v of [mia.video, sam.video]) await expect(v).toHaveJSProperty('paused', false)
+    await expect.poll(() => position(mia.video)).toBeGreaterThan(22)
+    expect(Math.abs(Number(await timeline.inputValue()) - 12)).toBeLessThan(0.3)
+    for (const viewer of [mia, sam])
+      await expect(viewer.panel.getByTestId('ad-toggle')).toBeEnabled()
+    await expectTogether(mia, sam)
+  })
+}
 
 test('each viewer waits for the other when their breaks are a second apart', async ({ pair }) => {
   const { mia, sam } = await pair('/ads')
