@@ -1,7 +1,8 @@
 import { strict as assert } from 'node:assert'
 import { resolve } from 'node:path'
 import { chromium, expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { validatePages, validateStoreArchive } from '../scripts/artifacts'
+import { validateStoreArchive } from '../scripts/artifacts'
+import { checkDeployment } from '../scripts/check-deployment'
 import { listingId, releaseConfig } from '../scripts/release-config'
 import { triggerAction } from './chromium'
 import { nativePanel } from './native-panel'
@@ -17,28 +18,6 @@ if (!config.out || process.env.DEBUG || process.env.PWDEBUG)
 const extension = resolve(config.out, 'extension')
 const example = 'https://www.w3.org/2010/05/video/mediaevents.html'
 const timeout = 20_000
-
-async function checkServices() {
-  await validateStoreArchive(config, process.env.SAMECOUCH_SUBMITTED_SHA256)
-  const assets = await validatePages(config)
-  const relay = new URL('/health', config.relay)
-  relay.protocol = 'https:'
-  const options = { signal: AbortSignal.timeout(timeout), redirect: 'error' as const }
-  const health = await fetch(relay, options)
-  assert(health.ok)
-  assert.deepEqual(await health.json(), { ok: true })
-  for (const [path, file] of [
-    ['/privacy', 'privacy.html'],
-    ['/j/' + 'A'.repeat(43), 'index.html'],
-  ] as const) {
-    const response = await fetch(config.join + path, options)
-    assert(response.ok)
-    assert.equal(response.headers.get('referrer-policy'), 'no-referrer')
-    assert.match(response.headers.get('content-security-policy') ?? '', /connect-src 'none'/)
-    assert(Buffer.from(await response.arrayBuffer()).equals(assets.get(file)!))
-  }
-  return assets
-}
 
 async function cleanProfile() {
   const context = await chromium.launchPersistentContext('', {
@@ -207,7 +186,8 @@ async function playback(host: BrowserContext, guest: BrowserContext) {
   console.log('Shared play, guest pause, refresh recovery and session cleanup passed.')
 }
 
-const assets = await checkServices()
+await validateStoreArchive(config, process.env.SAMECOUCH_SUBMITTED_SHA256)
+const assets = await checkDeployment(config)
 console.log('Verified the ZIP, production relay, invitation and privacy responses.')
 const host = await cleanProfile()
 try {

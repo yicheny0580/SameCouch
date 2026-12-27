@@ -4,13 +4,19 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: Verify main and redeploy both Cloudflare services
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
   group: quality-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CI: 'true'
@@ -21,12 +27,19 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      worker: ${{ steps.targets.outputs.worker }}
+      pages: ${{ steps.targets.outputs.pages }}
     env:
       PLAYWRIGHT_BROWSERS_PATH: /opt/samecouch-browsers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           run_install: false
@@ -64,6 +77,12 @@ jobs:
       - run: pnpm media
       - run: pnpm verify
       - run: pnpm audit:deps
+      - name: Compare main with the last production deployment
+        id: targets
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-targets.ts
       - name: Save coverage without room data or browser profiles
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -72,3 +91,52 @@ jobs:
           path: coverage/
           if-no-files-found: ignore
           retention-days: 7
+
+  cloudflare:
+    name: Deploy Cloudflare
+    needs: verify
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy)) &&
+      (needs.verify.outputs.worker == 'true' || needs.verify.outputs.pages == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      SAMECOUCH_JOIN_ORIGIN: ${{ vars.SAMECOUCH_JOIN_ORIGIN }}
+      SAMECOUCH_RELAY_ORIGIN: ${{ vars.SAMECOUCH_RELAY_ORIGIN }}
+      SAMECOUCH_EXTENSION_ID: ${{ vars.SAMECOUCH_EXTENSION_ID }}
+      SAMECOUCH_PAGES_PROJECT: ${{ vars.SAMECOUCH_PAGES_PROJECT }}
+      SAMECOUCH_PAGES_BRANCH: ${{ vars.SAMECOUCH_PAGES_BRANCH }}
+    environment:
+      name: production
+      url: ${{ vars.SAMECOUCH_JOIN_ORIGIN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - name: Validate production settings and build Pages
+        run: |
+          test "$SAMECOUCH_PAGES_BRANCH" = main
+          pnpm run deploy pages --dry-run
+      - name: Deploy the room relay
+        if: needs.verify.outputs.worker == 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm run deploy worker
+      - name: Deploy the invitation and privacy pages
+        if: needs.verify.outputs.pages == 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm run deploy pages
+      - name: Verify the live relay, invitations and privacy page
+        run: pnpm exec tsx scripts/check-deployment.ts
