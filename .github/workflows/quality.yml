@@ -21,6 +21,8 @@ jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /opt/samecouch-browsers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,20 +35,33 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: pnpm media
-      # Ubuntu's AppArmor policy may limit user namespaces for a downloaded
-      # browser. In that case use only the runner's existing Chrome helper.
-      - name: Check the runner's Chrome sandbox
+      - name: Install Playwright Chromium in a fixed, root-owned location
         shell: bash
         run: |
-          helper=/opt/google/chrome/chrome-sandbox
+          sudo install -d -o "$USER" -m 0755 "$PLAYWRIGHT_BROWSERS_PATH"
+          pnpm exec playwright install --with-deps chromium
+          sudo chown -R root:root "$PLAYWRIGHT_BROWSERS_PATH"
+          sudo chmod -R go-w "$PLAYWRIGHT_BROWSERS_PATH"
+      # Ubuntu 24.04 restricts user namespaces. Allow only this job's exact
+      # Chrome for Testing executable, keeping Chromium's sandbox enabled.
+      - name: Allow Chromium to start its sandbox on Ubuntu
+        shell: bash
+        run: |
           policy=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
-          if [[ -r "$policy" && "$(cat "$policy")" == 1 &&
-                -x "$helper" && -u "$helper" && "$(stat -c '%u' "$helper")" == 0 ]]; then
-            echo "CHROME_DEVEL_SANDBOX=$helper" >> "$GITHUB_ENV"
+          if [[ -r "$policy" && "$(cat "$policy")" == 1 ]]; then
+            chrome=$(realpath "$(node -p "require('@playwright/test').chromium.executablePath()")")
+            [[ "$chrome" =~ ^/opt/samecouch-browsers/chromium-[0-9]+/chrome-linux64/chrome$ ]]
+            [[ -x "$chrome" && ! -w "$chrome" ]]
+            sudo apparmor_parser --replace <<PROFILE
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile samecouch-chromium "$chrome" flags=(unconfined) {
+            userns,
+          }
+          PROFILE
           fi
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pnpm media
       - run: pnpm verify
       - run: pnpm audit:deps
       - name: Save coverage without room data or browser profiles

@@ -20,6 +20,14 @@ const clients: RoomClient[] = []
 const wait = (check: () => boolean) =>
   vi.waitFor(() => expect(check()).toBe(true), { timeout: 9000, interval: 20 })
 
+// Keep unexpected invitations out of Vitest's rejection diagnostics.
+function expectDenied(result: Promise<string>, reason: string, message?: RegExp) {
+  return expect(
+    result.then(() => undefined),
+    reason,
+  ).rejects.toThrow(message)
+}
+
 beforeAll(async () => {
   vi.stubEnv('WRANGLER_SEND_METRICS', 'false')
   const localPath = (path: string) => fileURLToPath(new URL(path, import.meta.url))
@@ -165,8 +173,8 @@ describe('real local Durable Object', { timeout: 15_000 }, () => {
     const guest = await online(await joinRoom(inviteUrl(owner, origin)))
     const { socket, wire } = await captureSend(guest.client, 'only visible to friends')
     await wait(() => host.state.messages.length === 1)
-    expect(wire).not.toContain('only visible to friends')
-    expect(wire).not.toContain(owner.key)
+    expect(wire.includes('only visible to friends'), 'Relay received plaintext').toBe(false)
+    expect(wire.includes(owner.key), 'Relay received the room key').toBe(false)
     const interrupted = guest.client.send('stale')
     socket.close(4001, 'Simulated network loss')
     await expect(interrupted).rejects.toThrow()
@@ -267,13 +275,19 @@ describe('real local Durable Object', { timeout: 15_000 }, () => {
       recipient = value
     })
     await wait(() => !!sender && !!recipient)
-    expect(sender).toEqual(recipient)
-    await expect(redeemCode(endpoint, offer.code, () => {})).rejects.toThrow()
+    expect(sender === recipient, 'Pairing fingerprints match').toBe(true)
+    await expectDenied(
+      redeemCode(endpoint, offer.code, () => {}),
+      'Second recipient',
+    )
     offer.approve()
-    await expect(result).resolves.toEqual(invite)
+    expect((await result) === invite, 'Approval delivers the exact invitation').toBe(true)
     await offer.done
     expect(() => offer.approve()).toThrow()
-    await expect(redeemCode(endpoint, offer.code, () => {})).rejects.toThrow()
+    await expectDenied(
+      redeemCode(endpoint, offer.code, () => {}),
+      'Reused code',
+    )
   })
 
   it('cancels an unapproved short-code request without releasing the invite', async () => {
@@ -286,11 +300,15 @@ describe('real local Durable Object', { timeout: 15_000 }, () => {
     await wait(() => matched)
     const rejected = Promise.all([
       expect(offer.done).rejects.toThrow(),
-      expect(result).rejects.toThrow(),
+      expectDenied(result, 'Cancelled pairing'),
     ])
     offer.close()
     await rejected
-    await expect(redeemCode(endpoint, 'abc', () => {})).rejects.toThrow(/12-character/)
+    await expectDenied(
+      redeemCode(endpoint, 'abc', () => {}),
+      'Malformed code',
+      /12-character/,
+    )
   })
 
   it.runIf(process.env.SAMECOUCH_IDLE_TEST === '1')(

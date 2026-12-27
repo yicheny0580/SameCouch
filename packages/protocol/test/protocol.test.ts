@@ -12,25 +12,45 @@ import { authenticate, delivery, packet, randomToken } from '../src/wire.js'
 
 const origin = 'https://join.example.org'
 
+// Vitest prints unexpected resolutions. Discard credentials and frames before it can print them.
+function expectRejected(result: Promise<unknown>, reason: string, message?: RegExp) {
+  return expect(
+    result.then(() => undefined),
+    reason,
+  ).rejects.toThrow(message)
+}
+
 describe('invitation and transport identity', () => {
   it('puts capabilities only in the fragment and pins the owner when sharing again', async () => {
     const owner = await createRoom()
     const link = inviteUrl(owner, origin + '/unused?private=yes#stale')
     const request = new URL(link)
     request.hash = ''
-    expect(request.href).toBe(origin + '/j/' + owner.roomId)
-    expect(link).not.toContain(owner.privateKey)
+    expect(
+      request.href === origin + '/j/' + owner.roomId,
+      'Only the public room path is sent',
+    ).toBe(true)
+    expect(link.includes(owner.privateKey), 'Invitation contains the private signing key').toBe(
+      false,
+    )
     const guest = await joinRoom(link)
-    expect(guest).toMatchObject({ roomId: owner.roomId, host: false, owner: owner.publicKey })
+    expect(guest.roomId).toBe(owner.roomId)
+    expect(guest.host).toBe(false)
+    expect(guest.owner === owner.publicKey, 'Guest pins the original owner key').toBe(true)
     expect(guest.peerId).not.toBe(owner.peerId)
-    expect(inviteUrl(guest, origin)).toBe(link)
-    await expect(joinRoom(request.href)).rejects.toThrow()
-    await expect(joinRoom(link.replace(owner.roomId, randomToken(32)))).rejects.toThrow()
-    await expect(joinRoom(link.replace(owner.key, randomToken(32)))).rejects.toThrow()
-    await expect(joinRoom(link.replace(owner.publicKey, guest.publicKey))).rejects.toThrow()
-    await expect(joinRoom(link + '&k=' + owner.key)).rejects.toThrow()
-    await expect(joinRoom(link.replace('https:', 'http:'))).rejects.toThrow()
-    expect(() => inviteUrl(guest, 'https://user:pass@example.org')).toThrow()
+    expect(inviteUrl(guest, origin) === link, 'Resharing preserves the exact invitation').toBe(true)
+    await expectRejected(joinRoom(request.href), 'Missing fragment')
+    await expectRejected(joinRoom(link.replace(owner.roomId, randomToken(32))), 'Changed room ID')
+    await expectRejected(joinRoom(link.replace(owner.key, randomToken(32))), 'Changed room key')
+    await expectRejected(
+      joinRoom(link.replace(owner.publicKey, guest.publicKey)),
+      'Changed owner key',
+    )
+    await expectRejected(joinRoom(link + '&k=' + owner.key), 'Duplicate room key')
+    await expectRejected(joinRoom(link.replace('https:', 'http:')), 'Insecure origin')
+    expect(() => {
+      inviteUrl(guest, 'https://user:pass@example.org')
+    }, 'Origin includes credentials').toThrow()
   })
 
   it('binds reconnect proof to a single challenge and excludes the AES and signing secrets', async () => {
@@ -38,14 +58,19 @@ describe('invitation and transport identity', () => {
     const session = randomToken(16)
     const keys = await openCredentials(structuredClone(host))
     const proof = await keys.prove(session)
-    expect(JSON.stringify(proof)).not.toContain(host.key)
-    expect(JSON.stringify(proof)).not.toContain(host.privateKey)
-    expect(await authenticate(host.roomId, session, { ...proof })).toBe(host.publicKey)
-    await expect(authenticate(host.roomId, randomToken(16), { ...proof })).rejects.toThrow()
-    await expect(
+    const wire = JSON.stringify(proof)
+    expect(wire.includes(host.key), 'Reconnect proof contains the room key').toBe(false)
+    expect(wire.includes(host.privateKey), 'Reconnect proof contains the private signing key').toBe(
+      false,
+    )
+    const authenticated = await authenticate(host.roomId, session, { ...proof })
+    expect(authenticated === host.publicKey, 'Proof authenticates the host key').toBe(true)
+    await expectRejected(authenticate(host.roomId, randomToken(16), { ...proof }), 'Replayed proof')
+    await expectRejected(
       authenticate(host.roomId, session, { ...proof, access: randomToken(32) }),
-    ).rejects.toThrow()
-    await expect(openCredentials({ ...host, host: false })).rejects.toThrow()
+      'Changed admission proof',
+    )
+    await expectRejected(openCredentials({ ...host, host: false }), 'Incorrect host flag')
   })
 
   it('verifies authorship separately from a user-supplied host field and rejects altered delivery metadata', async () => {
@@ -62,9 +87,11 @@ describe('invitation and transport identity', () => {
       seq: 42,
       time: 1234,
     }
-    expect(JSON.stringify(frame)).not.toContain(data.text)
-    expect(JSON.stringify(frame)).not.toContain(data.url)
-    expect((await b.seal(session, 1, data)).box).not.toBe(frame.box)
+    const wire = JSON.stringify(frame)
+    expect(wire.includes(data.text), 'Encrypted frame contains the plaintext message').toBe(false)
+    expect(wire.includes(data.url), 'Encrypted frame contains the plaintext URL').toBe(false)
+    const repeated = await b.seal(session, 1, data)
+    expect(repeated.box === frame.box, 'Repeated encryption reused the ciphertext').toBe(false)
     expect(await a.open(delivery(frame), false)).toEqual({
       data,
       from: guest.peerId,
@@ -80,10 +107,13 @@ describe('invitation and transport identity', () => {
       { sig: randomToken(64) },
       { box: randomToken(80) },
     ]) {
-      await expect(a.open({ ...frame, ...change }, false)).rejects.toThrow()
+      await expectRejected(
+        a.open({ ...frame, ...change }, false),
+        'Altered delivery field ' + Object.keys(change)[0],
+      )
     }
-    await expect(b.seal(session, 2, '🍿'.repeat(9000))).rejects.toThrow(/32 KiB/)
-    await expect(b.seal(session, 2, undefined)).rejects.toThrow()
+    await expectRejected(b.seal(session, 2, '🍿'.repeat(9000)), 'Oversized message', /32 KiB/)
+    await expectRejected(b.seal(session, 2, undefined), 'Non-JSON message')
   })
 
   it('rejects malformed transport frames and non-local plaintext endpoints', async () => {
@@ -98,7 +128,9 @@ describe('invitation and transport identity', () => {
       'wss://user@example.org',
       'wss://example.org/?key=x',
     ]) {
-      expect(() => new RoomClient({ endpoint, credentials, ...callbacks })).toThrow()
+      expect(() => {
+        new RoomClient({ endpoint, credentials, ...callbacks })
+      }).toThrow()
     }
     const room = new RoomClient({ endpoint: 'ws://127.0.0.1:8787', credentials, ...callbacks })
     await expect(room.send('offline')).rejects.toThrow(/offline/)
