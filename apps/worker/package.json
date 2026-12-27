@@ -12,7 +12,7 @@
     "@samecouch/protocol": "workspace:*"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "4.20260702.1",
+    "@cloudflare/workers-types": "5.20261217.1",
     "wrangler": "4.177.0"
   }
 }
