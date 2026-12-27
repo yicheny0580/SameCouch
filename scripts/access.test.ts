@@ -85,6 +85,12 @@ describe('private deployment configuration', () => {
 })
 
 describe('Access policy synchronization', () => {
+  it('checks a pending change without writing during preflight', async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(result(policy([second])))
+    expect(await syncAccess(env, request, true)).toBe(true)
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request.mock.calls[0]?.[1]?.method).toBe('GET')
+  })
   it('does not rewrite an equivalent policy', async () => {
     const request = vi.fn<typeof fetch>().mockResolvedValueOnce(result(policy([first, second])))
     expect(

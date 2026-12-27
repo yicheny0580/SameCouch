@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { allowedEmails } from '@samecouch/worker/access-config'
+import { checkAccess } from './check-access.ts'
+import { endpoint } from './release-config.ts'
 
 const name = 'SameCouch beta'
 function currentEmails(value: unknown, id: string) {
@@ -31,7 +33,11 @@ function currentEmails(value: unknown, id: string) {
     .sort()
 }
 
-export async function syncAccess(env: NodeJS.ProcessEnv, request: typeof fetch = fetch) {
+export async function syncAccess(
+  env: NodeJS.ProcessEnv,
+  request: typeof fetch = fetch,
+  readOnly = false,
+) {
   const emails = allowedEmails(env.SAMECOUCH_ALLOWED_EMAILS)
   const account = env.CLOUDFLARE_ACCOUNT_ID?.trim()
   const id = env.SAMECOUCH_ACCESS_POLICY_ID?.trim()
@@ -74,6 +80,7 @@ export async function syncAccess(env: NodeJS.ProcessEnv, request: typeof fetch =
   }
 
   if (isDeepStrictEqual(currentEmails(await call('GET'), id), emails)) return false
+  if (readOnly) return true
   await call('PUT')
   if (!isDeepStrictEqual(currentEmails(await call('GET'), id), emails))
     throw new Error('Cloudflare Access membership does not match production configuration.')
@@ -81,6 +88,17 @@ export async function syncAccess(env: NodeJS.ProcessEnv, request: typeof fetch =
 }
 
 if (import.meta.main) {
-  const updated = await syncAccess(process.env)
-  console.log(updated ? 'Access membership updated and verified.' : 'Access membership verified.')
+  const args = process.argv.slice(2)
+  if (args.length === 1 && args[0] === '--check') {
+    const audience = process.env.SAMECOUCH_ACCESS_AUD?.trim()
+    if (!audience || !/^[a-f0-9]{64}$/.test(audience)) throw new Error('Invalid Access audience.')
+    const relay = endpoint(process.env.SAMECOUCH_RELAY_ORIGIN, 'wss:')
+    await checkAccess(relay, AbortSignal.timeout(20_000), undefined, undefined, audience)
+    await syncAccess(process.env, fetch, true)
+    console.log('Verified the Access destination, audience and policy shape.')
+  } else if (args.length) throw new Error('Expected --check or no arguments.')
+  else {
+    const updated = await syncAccess(process.env)
+    console.log(updated ? 'Access membership updated and verified.' : 'Access membership verified.')
+  }
 }

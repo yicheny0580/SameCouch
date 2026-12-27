@@ -113,6 +113,7 @@ jobs:
     env:
       SAMECOUCH_JOIN_ORIGIN: ${{ vars.SAMECOUCH_JOIN_ORIGIN }}
       SAMECOUCH_RELAY_ORIGIN: ${{ vars.SAMECOUCH_RELAY_ORIGIN }}
+      SAMECOUCH_ACCESS_ORIGIN: ${{ vars.SAMECOUCH_ACCESS_ORIGIN }}
       SAMECOUCH_EXTENSION_ID: ${{ vars.SAMECOUCH_EXTENSION_ID }}
       SAMECOUCH_PAGES_PROJECT: ${{ vars.SAMECOUCH_PAGES_PROJECT }}
       SAMECOUCH_PAGES_BRANCH: ${{ vars.SAMECOUCH_PAGES_BRANCH }}
@@ -135,6 +136,15 @@ jobs:
         run: |
           test "$SAMECOUCH_PAGES_BRANCH" = main
           pnpm run deploy pages --dry-run
+      - name: Confirm the Access application and policy before changing production
+        if: needs.verify.outputs.worker == 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SAMECOUCH_POLICY_TOKEN: ${{ secrets.SAMECOUCH_POLICY_TOKEN }}
+          SAMECOUCH_ACCESS_POLICY_ID: ${{ secrets.SAMECOUCH_ACCESS_POLICY_ID }}
+          SAMECOUCH_ACCESS_AUD: ${{ secrets.SAMECOUCH_ACCESS_AUD }}
+          SAMECOUCH_ALLOWED_EMAILS: ${{ secrets.SAMECOUCH_ALLOWED_EMAILS }}
+        run: node scripts/sync-access.ts --check
       - name: Deploy the room relay
         if: needs.verify.outputs.worker == 'true'
         env:

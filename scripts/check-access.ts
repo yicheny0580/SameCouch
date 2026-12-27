@@ -26,7 +26,29 @@ function anonymous(url: URL, signal: AbortSignal, upgrade: boolean) {
   })
 }
 
-export async function checkAccess(relay: string, signal: AbortSignal, probe = anonymous) {
+export function accessOrigin(value = process.env.SAMECOUCH_ACCESS_ORIGIN) {
+  if (!value || !/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(value))
+    throw new Error('Set SAMECOUCH_ACCESS_ORIGIN to the HTTPS Zero Trust team origin.')
+  return value
+}
+
+export function expectedLogin(target: URL, relay: URL, origin: string, audience?: string) {
+  return (
+    target.origin === origin &&
+    !target.username &&
+    !target.password &&
+    target.pathname === '/cdn-cgi/access/login/' + relay.hostname &&
+    (!audience || target.searchParams.get('kid') === audience)
+  )
+}
+
+export async function checkAccess(
+  relay: string,
+  signal: AbortSignal,
+  probe = anonymous,
+  origin = accessOrigin(),
+  audience?: string,
+) {
   const id = 'A'.repeat(43)
   const base = new URL(relay)
   base.protocol = 'https:'
@@ -39,15 +61,7 @@ export async function checkAccess(relay: string, signal: AbortSignal, probe = an
   ]) {
     const { status, location } = await probe(new URL(path, base), signal, path !== '/v1/sign-in')
     const target = location && URL.parse(location)
-    if (
-      status !== 302 ||
-      !target ||
-      target.protocol !== 'https:' ||
-      target.username ||
-      target.password ||
-      !/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(target.host) ||
-      !target.pathname.startsWith('/cdn-cgi/access/login/' + base.hostname)
-    )
+    if (status !== 302 || !target || !expectedLogin(target, base, origin, audience))
       throw new Error('Expected Cloudflare Access sign-in on ' + path)
   }
 }
