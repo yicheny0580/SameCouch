@@ -237,7 +237,19 @@ export class Session {
     }
     if (op?.kind === 'presence' && from === t.me && this.requested === op.state)
       this.requested = undefined
-    if (op?.kind === 'hello' && from === t.me && s.current && !room.anchor) this.publish(s.current)
+    if (op?.kind === 'hello' && from === t.me) {
+      if (s.current && !room.anchor) this.publish(s.current)
+      // A detach while offline cannot publish "away". Recheck the local selection
+      // after joining so a new binding or an in-progress recovery takes precedence.
+      if (
+        this.self &&
+        active(this.self.state) &&
+        s.watchedTab === undefined &&
+        !s.pending &&
+        this.lostAt === undefined
+      )
+        this.presence('away')
+    }
     if (
       before.anchor?.rev !== room.anchor?.rev ||
       before.locked !== room.locked ||

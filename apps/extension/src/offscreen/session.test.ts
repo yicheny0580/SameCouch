@@ -63,7 +63,13 @@ class Connection {
     if (payload.type === 'request') this.requestToken = payload.token
     return Promise.resolve()
   }
+  disconnect() {
+    this.online = false
+    this.callbacks.onStatus('offline')
+  }
   start() {
+    this.callbacks.onStatus('connecting')
+    this.online = true
     this.callbacks.onPeers([owner])
     this.callbacks.onStatus('online')
   }
@@ -183,9 +189,12 @@ describe('room-to-player coordination', () => {
 
   it('retires the checkpoint pause notice when playback resumes after a relay restart', () => {
     const { session, episode } = setup()
-    wire.callbacks.onStatus('offline')
+    wire.disconnect()
     wire.start()
     wire.acknowledge()
+    expect(session.selection.current?.videoId).toBe(video.videoId)
+    expect(session.self?.state).toBe('ready')
+    expect(session.room.emptySince).toBeNull()
     expect(session.view().notice).toMatch(/paused/)
     wire.deliver({ kind: 'play', episode })
     expect(session.room.anchor?.playing).toBe(true)
@@ -500,6 +509,78 @@ describe('room-to-player coordination', () => {
     expect(route).not.toHaveBeenCalled()
     tick(EMPTY_ROOM_MS + 1)
     expect(leave).toHaveBeenCalledTimes(1)
+  })
+
+  it('expires a solo room after detaching offline and reconnecting without a player', async () => {
+    const { session, leave, tick } = setup()
+    expect(session.self?.state).toBe('ready')
+    wire.disconnect()
+    await session.action({ action: 'detach' })
+    expect(session.selection.current).toBeUndefined()
+    expect(wire.sent).toEqual([])
+    tick(1_000)
+
+    wire.start()
+    wire.acknowledge()
+    expect(session.transport.ready).toBe(true)
+    expect(session.room.anchor?.playing).toBe(false)
+    expect(session.self?.state).toBe('away')
+    expect(session.room.emptySince).toBe(Date.now())
+
+    // Use the engine's regular cadence so the sleep guard cannot mask a live connection.
+    for (let elapsed = 0; elapsed < EMPTY_ROOM_MS - 250; elapsed += 250) tick(250)
+    expect(leave).not.toHaveBeenCalled()
+    tick(250)
+    expect(leave).toHaveBeenCalledOnce()
+  })
+
+  it('keeps a new binding made before the reconnect hello is echoed after an offline detach', async () => {
+    const { session, report } = setup()
+    wire.disconnect()
+    await session.action({ action: 'detach' })
+    wire.start()
+    session.selection.bind({ ...video, tabId: 3, documentId: 'replacement' })
+    wire.acknowledge()
+    expect(session.self?.state).toBe('ready')
+    expect(session.room.emptySince).toBeNull()
+    report()
+    expect(session.selection.current?.tabId).toBe(3)
+    expect(wire.sent).toEqual([])
+  })
+
+  it.each(['closed', 'reloading'] as const)(
+    'preserves the player grace period when the tab is %s during a disconnect',
+    (event) => {
+      const { session, tick } = setup()
+      wire.disconnect()
+      session.handle({ type: 'tab', tabId: video.tabId, event })
+      tick(1_000)
+      wire.start()
+      wire.acknowledge()
+      tick(999)
+      expect(session.self?.state).toBe('ready')
+      expect(session.room.emptySince).toBeNull()
+      tick(2)
+      expect(session.self?.state).toBe('missing')
+      expect(session.room.emptySince).toBe(Date.now())
+      tick(30_000)
+      expect(session.self?.state).toBe('away')
+    },
+  )
+
+  it('preserves a pending next player opened during a disconnect', () => {
+    const { session, report, proposed, episode } = setup()
+    report({ time: video.duration, state: 'ended' })
+    wire.acknowledge()
+    wire.disconnect()
+    proposed()
+    expect(session.selection.pending?.videoId).toBe('second')
+    wire.start()
+    wire.acknowledge()
+    expect(session.self?.state).toBe('ended')
+    expect(session.room.emptySince).toBeNull()
+    expect(session.room.episode).toBe(episode)
+    expect(session.view().proposed?.title).toBe('Second')
   })
 
   it('requires a choice for mid-episode navigation even when following is enabled', async () => {

@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { validateStoreArchive } from '../scripts/artifacts'
 import { checkDeployment } from '../scripts/check-deployment'
@@ -111,6 +112,54 @@ async function enterFromInvite(guest: BrowserContext, link: string) {
   return { page, ...installed }
 }
 
+// Keep the profiles running without a player. Only read aggregate checkpoint
+// state from the extension. Do not send probes or room events to keep it alive.
+async function checkExpiry(viewers: Awaited<ReturnType<typeof install>>[], videos: Page[]) {
+  for (const page of videos) await page.context().newPage()
+  const start = performance.now()
+  const elapsed = () => Math.round((performance.now() - start) / 1000)
+  await Promise.all(videos.map((page) => page.close()))
+  const states = () =>
+    Promise.all(
+      viewers.map(({ worker }) =>
+        worker.evaluate(async () => {
+          const { resume } = await chrome.storage.session.get('resume')
+          const room = Array.isArray(resume) ? resume[0]?.room : null
+          const contexts = await chrome.runtime.getContexts({
+            contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+          })
+          return {
+            waiting: room?.emptySince != null && !room.intent && !room.anchor?.playing,
+            gone: Array.isArray(resume) && !resume.length,
+            offscreen: contexts.length,
+          }
+        }),
+      ),
+    )
+  await expect.poll(async () => (await states()).every((v) => v.waiting), { timeout }).toBe(true)
+  console.log(
+    'Both video tabs closed. Both profiles registered the empty room after ' +
+      elapsed() +
+      ' seconds.',
+  )
+  while (elapsed() < 590) {
+    await delay(10_000)
+    assert(
+      (await states()).every((v) => v.waiting),
+      'A room ended early or resumed unexpectedly',
+    )
+  }
+  console.log('Both profiles still retained the paused room after ' + elapsed() + ' seconds.')
+  await expect
+    .poll(async () => (await states()).every((v) => v.gone), { timeout: 65_000 })
+    .toBe(true)
+  console.log('Both checkpoints cleared after ' + elapsed() + ' seconds.')
+  await expect
+    .poll(async () => (await states()).every((v) => !v.offscreen), { timeout: 45_000 })
+    .toBe(true)
+  console.log('Both offscreen documents released after ' + elapsed() + ' seconds.')
+}
+
 async function playback(host: BrowserContext, guest: BrowserContext) {
   const first = await install(host)
   const a = await host.newPage()
@@ -180,6 +229,7 @@ async function playback(host: BrowserContext, guest: BrowserContext) {
     await expect.poll(() => time(video), { timeout }).toBeGreaterThan(paused + 1)
   await owner.click('pause')
   await settled()
+  if (process.env.SAMECOUCH_EXPIRY_TEST === '1') return checkExpiry([first, second], [a, b])
   await friend.click('leave')
   await owner.click('leave')
   await checkpoints(0)
