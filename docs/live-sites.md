@@ -31,6 +31,23 @@ The submitted package also handled one full production room. Eight fresh profile
 
 The repeatable [deployment check](../e2e/deployed.ts) verifies the Store destination without opening the listing. It installs the tested extension into a guest profile after the invitation opens, joins without reloading, confirms shared controls on the W3C video and checks cleanup. An actual Store installation and update require a published version.
 
+## Room cleanup and offline detach
+
+On 27 December 2026 two fresh Chrome profiles used the 0.1.1 submission, production Cloudflare relay and the W3C video. The [long smoke check](../docs/release.md#optional-room-expiry-check) closed both video tabs and kept both browsers open. Times below start when the test closed the tabs. They are rounded observations of Chrome state.
+
+| Elapsed | Both profiles                                               |
+| ------- | ----------------------------------------------------------- |
+| 3 s     | The room was paused and the no-player interval had started. |
+| 593 s   | The paused checkpoint was still present.                    |
+| 603 s   | Session storage contained zero room checkpoints.            |
+| 618 s   | The offscreen documents were gone.                          |
+
+The relay was redeployed during this run. The test did not measure server memory or require a particular Durable Object instance to survive.
+
+A second check compared local builds of 0.1.1 and 0.1.2 with a real W3C video and a **local** Wrangler relay. To reproduce, open one single-person room in each isolated profile, attach the playing page and pause. Stop only the local relay. In each disconnected panel select **Detach**, then restart the relay without reattaching the video. Check the participant state and whether the no-player interval has started. Keep room data out of the logs.
+
+Both profiles reconnected with no selection. The submitted version still reported `ready` and no expiry time. The candidate reported `away` and started the ten-minute interval. Both profiles then explicitly left. A [virtual-clock regression](../apps/extension/src/offscreen/session.test.ts) covers the full deadline after reconnection. A separate two-profile check of 0.1.2 against the deployed relay passed invitation, playback, guest pause, refresh and explicit leave.
+
 ## Two latest combined runs
 
 Both runs passed five of seven checks. The results on Bilibili changed between visits.

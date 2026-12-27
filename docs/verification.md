@@ -31,6 +31,8 @@ A clean Node 24.15.0 copy using the frozen lockfile passed the 310 tests availab
 
 On 27 December 2026, `8d5df55` passed the complete `Quality` workflow on GitHub’s Ubuntu 24.04 runner. Its 314 unit and integration tests and 33 browser scenarios included the idle relay case, a native side panel and a sandboxed Chromium executable. The initial run failed to launch sandboxed Chromium. The replacement profile is scoped to the installed Playwright binary on that runner.
 
+The first deployment from `main` published the relay and Pages for `f240d59` and passed all public endpoint checks. Both local macOS and hosted Ubuntu passed 341 unit and integration tests, 33 browser scenarios and the dependency audit for **0.1.2** at `790fef3`. The hosted job ran actionlint and selected neither Cloudflare target. Updating the extension version left the active relay deployment in place. The [cleanup results](live-sites.md#room-cleanup-and-offline-detach) distinguish the submitted extension from this candidate.
+
 ## Requirements and evidence
 
 | ID  | Brief                | Capability and test evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Scope still to verify                                                                                                       |
