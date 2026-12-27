@@ -1,0 +1,119 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  --ink: #1f2229;
+  --bg: white;
+  --muted: #626670;
+  --accent: #5a42c3;
+  --on: white;
+  --line: #e5e6ea;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    400 15px/1.55 system-ui,
+    -apple-system,
+    sans-serif;
+}
+main {
+  margin: auto;
+  width: calc(100% - 40px);
+}
+.invite {
+  max-width: 355px;
+  padding: clamp(40px, 20vh, 190px) 0 30px;
+}
+header,
+header a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+header {
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 22px;
+}
+header a {
+  color: inherit;
+  text-decoration: none;
+}
+h1 {
+  font-size: 23px;
+  line-height: 1.25;
+  font-weight: 620;
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+p {
+  color: var(--muted);
+  margin: 8px 0 0;
+}
+button,
+a[data-install] {
+  display: block;
+  width: 100%;
+  text-align: center;
+  font: inherit;
+  cursor: pointer;
+  border: 0;
+  border-radius: 7px;
+  padding: 9px 16px;
+  background: var(--accent);
+  color: var(--on);
+  text-decoration: none;
+  font-weight: 550;
+  margin-top: 20px;
+}
+button:hover,
+a[data-install]:hover {
+  filter: brightness(0.94);
+}
+button:disabled {
+  opacity: 0.7;
+}
+footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 14px;
+}
+a {
+  color: var(--accent);
+}
+[hidden] {
+  display: none !important;
+}
+.policy {
+  max-width: 680px;
+  padding: 44px 0 70px;
+  line-height: 1.65;
+}
+.policy h1 {
+  font-size: 30px;
+}
+.policy h2 {
+  font-size: 18px;
+  margin: 1.5em 0 0;
+  letter-spacing: -0.015em;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1d20;
+    --ink: #efeff1;
+    --muted: #acafb8;
+    --accent: #ad9bfa;
+    --on: #231b3a;
+    --line: #35363e;
+    color-scheme: dark;
+  }
+}

@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import type { Input } from '../shared'
+import { frameInput, route } from './driver'
+
+const update = vi.fn()
+const create = vi.fn()
+const get = vi.fn()
+const sendMessage = vi.fn()
+const executeScript = vi.fn()
+const deliver = vi.fn<(input: Input) => Promise<void>>()
+const previous = 'https://example.org/series/episode/3'
+const url = 'https://example.org/series/episode/4'
+const source = { tabId: 3, frameId: 5, documentId: 'document' }
+const sender = {
+  tab: { id: 3, url: previous },
+  frameId: 5,
+  documentId: 'document',
+} as chrome.runtime.MessageSender
+const event = {
+  to: 'sw',
+  type: 'report',
+  state: 'ready',
+  time: 4,
+  rate: 1,
+  episode: 1,
+  generation: 2,
+  videoId: 'video',
+}
+beforeEach(() => {
+  vi.stubGlobal('chrome', {
+    tabs: { get, update, create, sendMessage },
+    permissions: { contains: async () => false },
+    scripting: { executeScript },
+  })
+  sendMessage.mockResolvedValue({ ok: true })
+  deliver.mockResolvedValue(undefined)
+})
+afterEach(() => {
+  document.body.replaceChildren()
+  vi.unstubAllGlobals()
+  vi.resetAllMocks()
+})
+describe('trusted browser boundaries', () => {
+  it('takes frame identity from Chrome and drops page supplied extras', () => {
+    const input = frameInput(sender, {
+      ...event,
+      source: { tabId: 20 },
+      url: 'https://elsewhere',
+      invite: 'do not copy',
+    })
+    expect(input).toEqual({
+      type: 'frame',
+      source,
+      tab: { tabId: 3, page: previous, title: '' },
+      message: event,
+    })
+    expect(frameInput({}, event)).toBeUndefined()
+    expect(frameInput(sender, { ...event, time: Infinity })).toBeUndefined()
+    expect(frameInput(sender, { ...event, action: 'lock' })).toBeUndefined()
+    expect(
+      frameInput(sender, { to: 'sw', type: 'candidates', videos: Array(101).fill({}) }),
+    ).toBeUndefined()
+  })
+  it('routes a driver command to the intended document only', async () => {
+    const message = { to: 'driver', type: 'scan' } as const
+    await route({ to: 'router', type: 'driver', message, source }, deliver)
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith(3, message, { documentId: 'document' })
+    await route({ to: 'router', type: 'discovery', action: 'release', tabId: 3 }, deliver)
+    expect(sendMessage).toHaveBeenLastCalledWith(3, { to: 'driver', type: 'release' })
+  })
+  it('finds an embedded frame within a shadow root and requests only its origin', async () => {
+    const root = document.body
+      .appendChild(document.createElement('div'))
+      .attachShadow({ mode: 'open' })
+    const frame = document.createElement('iframe')
+    frame.src = 'https://media.example.com/player?token=local'
+    const overlay = document.createElement('iframe')
+    overlay.src = 'https://imasdk.googleapis.com/js/core/dai_iframe1.2.3_en.html'
+    root.append(frame, overlay)
+    executeScript.mockImplementation(async ({ func }: { func?: () => string[] }) => [
+      { documentId: 'top', result: func?.() },
+    ])
+    await route({ to: 'router', type: 'inject', roomId: 'private', tabId: 3 }, deliver)
+    expect(deliver).toHaveBeenCalledWith({
+      type: 'permission',
+      tabId: 3,
+      roomId: 'private',
+      hosts: ['https://media.example.com/*'],
+      documents: ['top'],
+    })
+    expect(executeScript.mock.calls.map(([request]) => request.target)).toEqual(
+      Array(3).fill({ tabId: 3, allFrames: true }),
+    )
+    expect(executeScript.mock.calls[1]?.[0]).toMatchObject({ world: 'MAIN', files: ['main.js'] })
+    expect(executeScript.mock.calls[2]?.[0]).toMatchObject({
+      world: 'ISOLATED',
+      files: ['content.js'],
+    })
+  })
+  it('turns injection denial into a local recovery action', async () => {
+    executeScript.mockRejectedValue(new Error('Denied'))
+    await route({ to: 'router', type: 'inject', roomId: 'private', tabId: 3 }, deliver)
+    expect(deliver).toHaveBeenCalledWith(
+      expect.objectContaining({ error: expect.stringContaining('toolbar icon') }),
+    )
+  })
+  it.each([
+    'javascript:alert(1)',
+    'file:///home/user',
+    'https://name:pass@example.org/episode/4',
+    'https://example.org/episode/4?token=secret',
+    'https://example.org/x.m3u8',
+    'https://example.org/j/key#k=secret',
+  ])('never opens an unsafe or noncanonical address %s', async (bad) => {
+    await route({ to: 'router', type: 'open', url: bad }, deliver)
+    expect(create).not.toHaveBeenCalled()
+  })
+  it('can open a shared episode on an explicit request', async () => {
+    await route({ to: 'router', type: 'open', url }, deliver)
+    expect(create).toHaveBeenCalledWith({ url })
+  })
+  it('only advances a matching finished tab and recovers an already changed one in place', async () => {
+    const message = { to: 'router', type: 'advance', roomId: 'r', tabId: 3, previous, url } as const
+    get.mockResolvedValueOnce({ url: previous })
+    await route(message, deliver)
+    expect(update).toHaveBeenCalledExactlyOnceWith(3, { url })
+    get.mockResolvedValueOnce({ url })
+    await route(message, deliver)
+    expect(deliver).toHaveBeenCalledExactlyOnceWith({
+      type: 'tab',
+      event: 'visible',
+      page: url,
+      tabId: 3,
+    })
+    for (const tab of [
+      undefined,
+      { url: previous, pendingUrl: 'https://example.org/other' },
+      { url: previous, discarded: true },
+      { url: 'https://elsewhere.org/' },
+    ]) {
+      get.mockResolvedValueOnce(tab)
+      await route(message, deliver)
+    }
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(create).not.toHaveBeenCalled()
+  })
+})

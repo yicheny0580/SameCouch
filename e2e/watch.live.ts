@@ -1,0 +1,356 @@
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { launchProfile, triggerAction, waitForServices } from './chromium'
+import { connect, measureGap } from './friends'
+
+// Only public pages, temporary profiles and a local room. No login, network interception,
+// site mocks, ad controls or changes to browser policy. Ambiguous results fail the check.
+const sites = {
+  'YouTube buffered': 'https://www.youtube.com/watch?v=eRsGyueVLvQ',
+  YouTube: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+  Bilibili: 'https://www.bilibili.com/video/BV1Fb4111732/?p=1',
+  'Bilibili autoplay': 'https://www.bilibili.com/video/BV1VY411d7mc/?p=1',
+  Kubb: 'https://www.kubb.tv/play/kkWWso8gOyG',
+}
+
+async function media(video: Locator) {
+  return video.evaluate((node) => {
+    const v = node as HTMLVideoElement
+    return {
+      paused: v.paused,
+      muted: v.muted,
+      seeking: v.seeking,
+      visible: document.visibilityState,
+      ready: v.readyState,
+      error: v.error?.code,
+      needsClick: !!document.querySelector('[data-samecouch-prompt]'),
+      signIn:
+        location.hostname === 'www.bilibili.com' &&
+        v.paused &&
+        !!document
+          .querySelector('.bili-mini-content-wp')
+          ?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }),
+      time: v.currentTime,
+      duration: v.duration,
+      decoded:
+        v.readyState >= 2 && !v.seeking && !v.error && v.offsetWidth > 120 && v.duration > 180,
+      buffered: v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0,
+    }
+  })
+}
+
+async function pausedAt(videos: Locator[], time: number) {
+  await expect
+    .poll(
+      async () => {
+        const samples = await Promise.all(videos.map(media))
+        return samples.every((s) => s.decoded && s.paused && Math.abs(s.time - time) < 0.2)
+      },
+      { message: 'Both main videos should have decoded the target frame while paused.' },
+    )
+    .toBe(true)
+}
+
+async function playingTogether(a: Locator, b: Locator) {
+  let pairs = 0
+  let milliseconds = Infinity
+  let diagnostic = Date.now() + 6_000
+  const clicked = new Set<Page>()
+  const ready = async () => {
+    const players = await Promise.all([media(a), media(b)])
+    for (const [index, locator] of [a, b].entries()) {
+      const v = players[index]
+      const page = locator.page()
+      if (v?.signIn) {
+        throw new Error(
+          'Bilibili is showing a sign-in dialog. Playback could not be verified in this profile.',
+        )
+      }
+      if (v?.paused && v.needsClick && !clicked.has(page)) {
+        // Only the extension's local playback recovery. Leave site controls,
+        // ad UI and the independent unmute decision alone.
+        const prompt = page
+          .locator('button[data-samecouch-prompt]')
+          .filter({ hasText: /^Click to play$/ })
+        if (await prompt.isVisible()) {
+          clicked.add(page)
+          await prompt.click()
+          console.log('Viewer ' + (index + 1) + ' clicked the local play prompt once.')
+        }
+      }
+    }
+    if (Date.now() >= diagnostic) {
+      console.log('Playback check', JSON.stringify({ players, pairs, milliseconds }))
+      diagnostic = Date.now() + 30_000
+    }
+    return players.every((s) => s.decoded && !s.paused)
+  }
+  await expect
+    .poll(
+      async () => {
+        if (!(await ready())) return Infinity
+        const reading = await measureGap(a, b)
+        if (!(await ready()) || reading.median === undefined) return Infinity
+        pairs = reading.matched
+        milliseconds = 1000 * reading.median
+        return milliseconds
+      },
+      { timeout: 75_000, message: 'Both main videos should be presenting frames in sync.' },
+    )
+    .toBeLessThanOrEqual(150)
+  console.log(pairs + ' matched frames, median gap ' + milliseconds.toFixed(1) + ' ms')
+}
+
+function observeSeeks(page: Page) {
+  return page.evaluateHandle(() => {
+    const evidence = { adapter: false }
+    document.addEventListener(
+      'samecouch:seek',
+      (event) => {
+        // The MAIN script prevents default only when the site's own seek method accepts.
+        if (event.defaultPrevented) evidence.adapter = true
+      },
+      true,
+    )
+    return evidence
+  })
+}
+
+async function confirmedMedia(panel: Page, expected: string) {
+  // Extract only a yes/no answer for this public video. Keep the browser checkpoint private.
+  await expect
+    .poll(async () =>
+      panel.evaluate(async (key) => {
+        const { resume } = await chrome.storage.session.get('resume')
+        return (
+          Array.isArray(resume) && resume.length === 1 && resume[0]?.room.anchor?.mediaId === key
+        )
+      }, expected),
+    )
+    .toBe(true)
+}
+
+async function advancePart(left: Page, right: Page, host: Page, guest: Page) {
+  const a = left.locator('video:visible').first()
+  const b = right.locator('video:visible').first()
+  for (const panel of [host, guest]) {
+    await confirmedMedia(panel, 'bili:BV1VY411d7mc:1')
+    await panel.getByTestId('follow').click()
+    await expect(panel.getByTestId('follow')).toBeChecked()
+  }
+  if (await host.getByTestId('play').isVisible()) await host.getByTestId('play').click()
+  await playingTogether(a, b)
+  await guest.getByTestId('pause').click()
+  await expect(host.getByTestId('play')).toBeVisible()
+  const slider = host.getByTestId('seek')
+  const duration = Number(await slider.getAttribute('max'))
+  const box = await slider.boundingBox()
+  if (!box) throw new Error('Cannot use the timeline')
+  await slider.click({ position: { x: box.width - 12, y: box.height / 2 } })
+  await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(duration - 20)
+  const last = Number(await slider.inputValue())
+  expect(last).toBeLessThan(duration)
+  await pausedAt([a, b], last)
+  console.log('Letting the final ' + (duration - last).toFixed(1) + ' seconds play through.')
+  await host.getByTestId('play').click()
+  // Some sites require their tab to be active to advance automatically.
+  await Promise.all([left.bringToFront(), right.bringToFront()])
+  await expect
+    .poll(async () => [left, right].map((page) => new URL(page.url()).searchParams.get('p')), {
+      timeout: 50_000,
+      message: 'Both real players must advance to part two.',
+    })
+    .toEqual(['2', '2'])
+  for (const panel of [host, guest]) {
+    await confirmedMedia(panel, 'bili:BV1VY411d7mc:2')
+    await expect(panel.getByTestId('attached')).toBeVisible()
+    await expect(
+      panel.getByRole('region', { name: 'Participants' }).getByRole('heading'),
+    ).toContainText('2/8')
+  }
+  await playingTogether(a, b)
+  await guest.getByTestId('pause').click()
+  await expect(host.getByTestId('play')).toBeVisible()
+  await pausedAt([a, b], Number(await slider.inputValue()))
+  await host.getByTestId('leave').click()
+}
+
+for (const [name, url] of Object.entries(sites)) {
+  const autoplay = name === 'Bilibili autoplay'
+  const buffered = name === 'YouTube buffered'
+  test(
+    name +
+      (autoplay
+        ? ' · both viewers follow the next numbered part'
+        : buffered
+          ? ' · play, guest pause, buffered seek, resume and refresh'
+          : ' · share, play, pause from peer, long seek, resume and refresh'),
+    async ({ headless }) => {
+      await waitForServices()
+      const contexts: BrowserContext[] = []
+      const failures = new Set<string>()
+      async function open() {
+        const context = await launchProfile(headless, undefined, true)
+        contexts.push(context)
+        context.setDefaultTimeout(25_000)
+        const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
+        const page = context.pages()[0] ?? (await context.newPage())
+        page.on('response', (response) => {
+          const status = response.status()
+          if (
+            status >= 400 &&
+            ['media', 'xhr', 'fetch'].includes(response.request().resourceType())
+          ) {
+            failures.add(new URL(response.url()).hostname + ' ' + status)
+          }
+        })
+        await page.setViewportSize({ width: 1280, height: 768 })
+        const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 })
+        expect(response?.ok()).toBe(true)
+        // Bilibili can replace the document while it chooses a locale.
+        await page.waitForFunction(
+          () =>
+            Array.from(document.querySelectorAll('video')).some(
+              (v) => v.offsetWidth > 120 && v.readyState >= 2 && v.duration > 180,
+            ),
+          undefined,
+          { timeout: 40_000, polling: 250 },
+        )
+        await triggerAction(page, worker)
+        return page
+      }
+      try {
+        const left = await open()
+        const right = await open()
+        const { panel: host } = await connect(left, 'Mia')
+        const { panel: guest } = await connect(
+          right,
+          'Sam',
+          await host.getByTestId('invite').inputValue(),
+        )
+        // Keep public playback flags only. A URL, screenshot or full panel
+        // dump could include a private invitation or site-specific identifiers.
+        async function reportFailure() {
+          for (const [page, panel] of [
+            [left, host],
+            [right, guest],
+          ] as const) {
+            console.log(
+              'Last sample',
+              JSON.stringify({
+                part: Number(new URL(page.url()).searchParams.get('p') ?? 1),
+                video: await media(page.locator('video:visible').first()).catch(() => null),
+                playerError: await panel
+                  .getByText(/YouTube could not load the video/)
+                  .isVisible()
+                  .catch(() => false),
+                signInNotice: await panel
+                  .getByText('Check the sign-in prompt on Bilibili.', { exact: true })
+                  .isVisible()
+                  .catch(() => false),
+                status: await panel
+                  .locator('.state,.person .status')
+                  .allTextContents()
+                  .catch(() => []),
+              }),
+            )
+          }
+        }
+        try {
+          if (autoplay) return await advancePart(left, right, host, guest)
+          if (name === 'Bilibili') await confirmedMedia(host, 'bili:BV1Fb4111732:1')
+          if (name === 'YouTube') await confirmedMedia(host, 'yt:aqz-KE-bpKQ')
+          if (buffered) await confirmedMedia(host, 'yt:eRsGyueVLvQ')
+          const a = left.locator('video:visible').first()
+          const b = right.locator('video:visible').first()
+          const slider = host.getByTestId('seek')
+          const duration = Number(await slider.getAttribute('max'))
+          expect(duration).toBeGreaterThan(180)
+          console.log(
+            name +
+              ' · ' +
+              left.context().browser()?.version() +
+              ' · ' +
+              Math.round(duration) +
+              ' s',
+          )
+          if (await host.getByTestId('play').isVisible()) await host.getByTestId('play').click()
+          await playingTogether(a, b)
+          await guest.getByTestId('pause').click()
+          await expect(host.getByTestId('play')).toBeVisible()
+          await pausedAt([a, b], Number(await slider.inputValue()))
+          const before = await Promise.all([a, b].map(media))
+          const seeks = await Promise.all([left, right].map(observeSeeks))
+          const documents = () =>
+            Promise.all([left, right].map((page) => page.evaluate(() => performance.timeOrigin)))
+          const loaded = await documents()
+          if (buffered) {
+            // Keep this short-seek case independent. A successful seek within
+            // playable media does not say that a remote segment can be fetched.
+            for (const video of [a, b]) {
+              await expect
+                .poll(() =>
+                  video.evaluate((el) => {
+                    const { buffered } = el as HTMLVideoElement
+                    for (let i = 0; i < buffered.length; i++) {
+                      if (buffered.start(i) <= 12 && buffered.end(i) >= 15) return true
+                    }
+                    return false
+                  }),
+                )
+                .toBe(true)
+            }
+            await slider.fill('12')
+            await slider.press('Enter')
+            await expect(slider).toHaveValue('12')
+          } else {
+            const box = await slider.boundingBox()
+            if (!box) throw new Error('Cannot use the room timeline')
+            await slider.click({ position: { x: box.width * 0.67, y: box.height / 2 } })
+            await expect
+              .poll(async () => Number(await slider.inputValue()))
+              .toBeGreaterThan(0.55 * duration)
+          }
+          const target = Number(await slider.inputValue())
+          console.log(
+            'Seek to ' +
+              target +
+              ' s, buffered through ' +
+              before.map((m) => Math.round(m.buffered)).join(' and ') +
+              ' s',
+          )
+          if (!buffered) expect(target).toBeGreaterThan(Math.max(...before.map((m) => m.buffered)))
+          if (name !== 'Kubb') {
+            await expect
+              .poll(async () =>
+                Promise.all(seeks.map((handle) => handle.evaluate((s) => s.adapter))),
+              )
+              .toEqual([true, true])
+            console.log('Both site seek adapters handled the jump.')
+          }
+          await pausedAt([a, b], target)
+          expect(await documents()).toEqual(loaded)
+          await guest.getByTestId('play').click()
+          await playingTogether(a, b)
+          await host.getByTestId('pause').click()
+          await expect(host.getByTestId('play')).toBeVisible()
+          const old = Number(await slider.inputValue())
+          await pausedAt([a, b], old)
+          await Promise.all([
+            right.reload({ waitUntil: 'domcontentloaded', timeout: 45_000 }),
+            host.getByRole('button', { name: 'Back 10 seconds' }).click(),
+          ])
+          await expect(guest.getByTestId('attached')).toBeVisible()
+          await pausedAt([a, b], old - 10)
+          console.log('Refreshed player caught up at ' + (old - 10).toFixed(1) + ' s.')
+          await host.getByTestId('leave').click()
+        } catch (error) {
+          await reportFailure()
+          throw error
+        }
+      } finally {
+        if (failures.size) console.log('HTTP errors by host', Array.from(failures).slice(0, 8))
+        await Promise.all(contexts.map((c) => c.close()))
+      }
+    },
+  )
+}

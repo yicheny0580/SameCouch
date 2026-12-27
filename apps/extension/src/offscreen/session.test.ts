@@ -1,0 +1,560 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Credentials, RoomOptions } from '@samecouch/protocol'
+import type * as Protocol from '@samecouch/protocol'
+import type { Operation, Payload } from '@samecouch/protocol/messages'
+import { EMPTY_ROOM_MS } from '@samecouch/sync-core/room'
+import type { Player, RouterMessage } from '../shared'
+import type { Report } from '../types'
+import { Session } from './session'
+
+vi.hoisted(() => {
+  vi.stubGlobal('SAMECOUCH_RELAY', 'ws://localhost:8787')
+  vi.stubGlobal('SAMECOUCH_JOIN', 'http://localhost:4173')
+})
+vi.mock('@samecouch/protocol', async (original) => ({
+  ...(await original<typeof Protocol>()),
+  inviteUrl: () => 'http://localhost:4173/j/invite',
+  get RoomClient() {
+    return Connection
+  },
+}))
+
+const owner = 'A'.repeat(22),
+  friend = 'B'.repeat(22)
+const page = 'https://video.example/episode/1'
+const next = 'https://video.example/episode/2'
+const video: Player = {
+  page,
+  mediaId: 'web:' + page,
+  tabId: 2,
+  frameId: 1,
+  documentId: 'doc-1',
+  videoId: 'movie',
+  label: 'First',
+  score: 64,
+  duration: 204,
+  time: 40,
+  rate: 1,
+  paused: false,
+}
+const credentials: Credentials = {
+  key: '',
+  roomId: 'one',
+  owner: '',
+  host: true,
+  peerId: owner,
+  privateKey: '',
+  publicKey: '',
+}
+
+let wire: Connection
+class Connection {
+  readonly sent: Operation[] = []
+  requestToken?: string
+  readonly creatorId = owner
+  online = true
+  seq = 0
+  constructor(readonly callbacks: RoomOptions) {}
+  now() {
+    return Date.now()
+  }
+  send(payload: Payload) {
+    if (payload.type === 'op') this.sent.push(payload.op)
+    if (payload.type === 'request') this.requestToken = payload.token
+    return Promise.resolve()
+  }
+  start() {
+    this.callbacks.onPeers([owner])
+    this.callbacks.onStatus('online')
+  }
+  deliver(op: Operation, from = owner) {
+    this.callbacks.onMessage({
+      host: from === owner,
+      seq: ++this.seq,
+      from,
+      replay: false,
+      time: this.now(),
+      data: { type: 'op', id: crypto.randomUUID(), op },
+    })
+  }
+  acknowledge() {
+    for (let count = 0; this.sent.length; count++) {
+      if (count > 24) throw new Error('An echoed operation started another command cycle')
+      this.deliver(this.sent.shift()!)
+    }
+  }
+  close() {
+    this.online = false
+  }
+}
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(1800000000000)
+})
+afterEach(() => vi.useRealTimers())
+function simulated(session: Session): Connection {
+  const client: unknown = session.transport.client
+  if (!(client instanceof Connection)) throw new Error('Expected a simulated connection')
+  return client
+}
+function setup() {
+  const route = vi.fn<(message: RouterMessage) => void>()
+  const leave = vi.fn()
+  const session = new Session(credentials, 'Ana', {
+    route,
+    leave,
+    claim: (id) => id !== 33,
+    changed: vi.fn(),
+  })
+  wire = simulated(session)
+  wire.start()
+  wire.acknowledge()
+  session.selection.bind(video)
+  wire.acknowledge()
+  const episode = session.room.episode
+  function report(values: Partial<Report> = {}) {
+    const selected = session.selection.current
+    if (!selected) throw new Error('Missing active video')
+    const last = route.mock.calls.findLast(
+      ([m]) => m.type === 'driver' && m.message.type === 'sync',
+    )?.[0]
+    session.report(selected, {
+      holdRev:
+        last?.type === 'driver' && last.message.type === 'sync' ? last.message.holdRev : undefined,
+      generation: selected.generation,
+      episode: session.room.episode,
+      videoId: selected.videoId,
+      state: 'ready',
+      time: 40,
+      rate: 1,
+      ...values,
+    })
+  }
+  report()
+  wire.acknowledge()
+  function tick(ms: number) {
+    vi.advanceTimersByTime(ms)
+    session.tick()
+    wire.acknowledge()
+  }
+  function peer() {
+    wire.callbacks.onPeers([owner, friend])
+    wire.deliver({ kind: 'hello', name: 'Ben' }, friend)
+    wire.deliver({ kind: 'presence', episode, state: 'ready' }, friend)
+  }
+  function proposed() {
+    session.handle({ type: 'tab', tabId: 2, event: 'visible', page: next })
+    session.handle({
+      type: 'frame',
+      source: { tabId: 2, frameId: 1, documentId: 'doc-1' },
+      tab: { tabId: 2, page: next, title: 'Second' },
+      message: {
+        type: 'candidates',
+        to: 'sw',
+        videos: [{ ...video, mediaId: 'web:' + next, videoId: 'second', time: 0 }],
+      },
+    })
+    vi.advanceTimersByTime(300)
+  }
+  return { session, route, episode, leave, report, tick, peer, proposed }
+}
+
+describe('room-to-player coordination', () => {
+  it('exposes an ad-only wait while play is intended and cancels it on an explicit pause or stall', () => {
+    const { session, route, episode, peer } = setup()
+    peer()
+    const check = (adWait: boolean) =>
+      expect(route).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          message: expect.objectContaining({ type: 'sync', playing: false, adWait }),
+        }),
+      )
+    wire.deliver({ kind: 'presence', episode, state: 'in_ad' }, friend)
+    check(true)
+    wire.deliver({ kind: 'presence', episode, state: 'buffering' }, friend)
+    check(false)
+    wire.deliver({ kind: 'presence', episode, state: 'in_ad' }, friend)
+    check(true)
+    wire.deliver({ kind: 'pause', episode })
+    check(false)
+    wire.deliver({ kind: 'presence', episode, state: 'ready' }, friend)
+    expect(session.room.anchor?.playing).toBe(false)
+  })
+
+  it('retires the checkpoint pause notice when playback resumes after a relay restart', () => {
+    const { session, episode } = setup()
+    wire.callbacks.onStatus('offline')
+    wire.start()
+    wire.acknowledge()
+    expect(session.view().notice).toMatch(/paused/)
+    wire.deliver({ kind: 'play', episode })
+    expect(session.room.anchor?.playing).toBe(true)
+    expect(session.view().notice).toBeUndefined()
+  })
+
+  it('keeps a restoring selection through another checkpoint, but never reclaims a conflicting tab', () => {
+    const { session, route } = setup()
+    const saved = session.save()
+    const restore = (claim: boolean) => {
+      route.mockClear()
+      const instance = new Session(
+        credentials,
+        saved.name,
+        { route, claim: () => claim, leave: vi.fn(), changed: vi.fn() },
+        saved,
+      )
+      expect(instance.save().selected).toEqual(saved.selected)
+      const channel = simulated(instance)
+      channel.seq = saved.room.rev
+      channel.start()
+      channel.acknowledge()
+      return instance
+    }
+    const recovered = restore(true)
+    expect(route).toHaveBeenCalledWith(expect.objectContaining({ type: 'inject', tabId: 2 }))
+    expect(recovered.save().selected).toEqual(saved.selected)
+    recovered.handle({ type: 'tab', event: 'closed', tabId: 2 })
+    expect(recovered.save().selected).toBeUndefined()
+    const conflict = restore(false)
+    expect(route).not.toHaveBeenCalled()
+    expect(conflict.save().selected).toBeUndefined()
+    expect(conflict.view().notice).toMatch(/another room/)
+  })
+  it('releases a missing-player wait when the replacement can report only buffering', () => {
+    const { session, peer, report, tick } = setup()
+    peer()
+    session.handle({ type: 'tab', tabId: 2, event: 'reloading' })
+    tick(2500)
+    expect(session.self?.state).toBe('missing')
+    session.selection.bind({ ...video, documentId: 'new-doc', videoId: 'loading', usable: false })
+    for (let i = 0; i < 31; i++) {
+      report({ state: 'buffering' })
+      tick(1000)
+    }
+    expect(session.self?.state).toBe('away')
+    expect(session.room.anchor?.playing).toBe(true)
+    report({ state: 'ready' })
+    tick(1)
+    expect(session.self?.state).toBe('ready')
+    expect(session.room.anchor?.playing).toBe(true)
+  })
+
+  it('forwards the signed time of a shorter copy before its opening frame', async () => {
+    const { session, route, episode } = setup()
+    await session.action({ action: 'offset', value: -12 })
+    wire.deliver({ kind: 'seek', episode, position: 0 })
+    expect(route).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        message: expect.objectContaining({ target: -12, playing: true }),
+      }),
+    )
+  })
+
+  it.each([800, 5500])(
+    'preserves the original lost-player deadline on restart after %i ms',
+    (delay) => {
+      const { session, peer, tick, route } = setup()
+      peer()
+      session.handle({ type: 'tab', tabId: 2, event: 'closed' })
+      tick(delay)
+      const saved = session.save()
+      const snapshot = structuredClone(saved.room)
+      route.mockClear()
+      const restored = new Session(
+        credentials,
+        saved.name,
+        { route, claim: () => true, leave: vi.fn(), changed: vi.fn() },
+        saved,
+      )
+      const peerConnection = simulated(restored)
+      peerConnection.seq = snapshot.rev
+      peerConnection.callbacks.onPeers([owner, friend])
+      peerConnection.callbacks.onStatus('online')
+      peerConnection.callbacks.onMessage({
+        from: friend,
+        host: false,
+        seq: ++peerConnection.seq,
+        time: Date.now(),
+        replay: false,
+        data: { type: 'snapshot', token: peerConnection.requestToken!, room: snapshot },
+      })
+      const step = (milliseconds: number) => {
+        vi.advanceTimersByTime(milliseconds)
+        restored.tick()
+        peerConnection.acknowledge()
+      }
+      step(300)
+      expect(restored.transport.ready).toBe(true)
+      step(6000 - delay - 300)
+      expect(restored.self?.state).toBe('missing')
+      expect(restored.room.anchor?.playing).toBe(false)
+      step(25999)
+      expect(restored.self?.state).toBe('missing')
+      step(2)
+      expect(restored.self?.state).toBe('away')
+      expect(restored.room.anchor?.playing).toBe(true)
+      expect(route).not.toHaveBeenCalled()
+    },
+  )
+
+  it('keeps mid-episode proposals unconfirmed when following is enabled after navigation', async () => {
+    const { session, proposed, episode } = setup()
+    proposed()
+    await session.action({ action: 'follow', on: true })
+    wire.acknowledge()
+    expect(session.room.episode).toBe(episode)
+    expect(session.view().confirmedNext).toBe(false)
+    expect(session.view().proposed?.title).toBe('Second')
+  })
+
+  it('withdraws an automatic agreement when following is turned off before a peer finishes', async () => {
+    const { session, peer, report, proposed, episode } = setup()
+    peer()
+    await session.action({ action: 'follow', on: true })
+    report({ time: 204, state: 'ended' })
+    wire.acknowledge()
+    proposed()
+    wire.acknowledge()
+    expect(session.self?.next?.title).toBe('Second')
+    const media = session.self?.next
+    if (!media) throw new Error('Missing proposed episode')
+    await session.action({ action: 'follow', on: false })
+    wire.acknowledge()
+    wire.deliver({ kind: 'next', episode, media }, friend)
+    wire.acknowledge()
+    expect(session.room.episode).toBe(episode)
+    expect(session.view().confirmedNext).toBe(false)
+    expect(session.view().localNext).toBe(true)
+    await session.action({ action: 'accept-next' })
+    wire.acknowledge()
+    expect(session.room.episode).toBeGreaterThan(episode)
+  })
+
+  it('ignores transient buffering, freezes once on a sustained stall, and retains a deliberate pause', () => {
+    const { session, report, tick, episode } = setup()
+    report({ state: 'buffering' })
+    tick(180)
+    report()
+    tick(500)
+    expect(session.room.anchor?.playing).toBe(true)
+    report({ state: 'buffering' })
+    tick(600)
+    expect(session.room.anchor?.playing).toBe(false)
+    expect(session.room.intent).toBe(true)
+    wire.deliver({ kind: 'pause', episode })
+    report()
+    wire.acknowledge()
+    expect(session.room.anchor?.playing).toBe(false)
+  })
+
+  it('uses current room time after a new binding and rejects an old document and generation', () => {
+    const { session, route, episode, peer, tick } = setup()
+    peer()
+    const old = session.selection.current!
+    session.handle({ type: 'tab', tabId: 2, event: 'reloading' })
+    tick(1500)
+    expect(session.room.anchor?.playing).toBe(true)
+    tick(700)
+    expect(session.self?.state).toBe('missing')
+    wire.deliver({ kind: 'seek', episode, position: 124 }, friend)
+    const fresh = { ...video, documentId: 'doc-2', videoId: 'replacement', time: 0 }
+    session.selection.bind(fresh)
+    expect(route).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: expect.objectContaining({ type: 'sync', target: 124 }) }),
+    )
+    session.report(old, {
+      generation: old.generation,
+      episode,
+      videoId: old.videoId,
+      time: 0,
+      rate: 1,
+      state: 'ready',
+      action: 'seek',
+    })
+    expect(wire.sent).toEqual([])
+  })
+
+  it('does not turn a detected ad into a permanent manual hold or align to its clock', async () => {
+    const { session, report } = setup()
+    // The panel may issue a command during the round trip before the room reports the ad.
+    report({ state: 'in_ad', time: 2 })
+    await session.action({ action: 'hold' })
+    await session.action({ action: 'align' })
+    wire.acknowledge()
+    expect(session.view()).toMatchObject({ manualAd: false, aligning: false, presence: 'in_ad' })
+    report({ state: 'in_ad', time: 4 })
+    report({ state: 'ready', time: 40 })
+    wire.acknowledge()
+    expect(session.view()).toMatchObject({ offset: 0, manualAd: false, presence: 'ready' })
+    expect(session.room.anchor?.playing).toBe(true)
+  })
+
+  it('keeps the actual scene error when the viewer aligns 400 ms late', async () => {
+    const { session, report, tick } = setup()
+    await session.action({ action: 'hold' })
+    wire.acknowledge()
+    for (let i = 1; i <= 6; i++) {
+      tick(1500)
+      report({ state: 'in_ad', time: 40 + 1.5 * i })
+    }
+    // The room is at 40. The matching scene is at 55 on the alternate
+    // copy. Clicking on 55.4 must not invent a precise 15-second edit.
+    await session.action({ action: 'align' })
+    report({ state: 'in_ad', time: 55.4 })
+    wire.acknowledge()
+    expect(session.view().offset).toBe(15.4)
+  })
+
+  it('waits for the local seek when a manual hold ends and ignores reports from before release', async () => {
+    const { session, report, tick, peer } = setup()
+    peer()
+    await session.action({ action: 'hold' })
+    await session.action({ action: 'offset', value: 15 })
+    await session.action({ action: 'hold' })
+    wire.acknowledge()
+    expect(session.room.anchor?.playing).toBe(false)
+    report({ state: 'ready', holdRev: 0 })
+    report({ state: 'in_ad', holdRev: 1 })
+    expect(session.view().presence).not.toBe('in_ad')
+    report({ state: 'buffering' })
+    tick(600)
+    expect(session.self?.state).toBe('buffering')
+    expect(session.room.anchor?.playing).toBe(false)
+    report({ state: 'ready', time: 55 })
+    wire.acknowledge()
+    expect(session.room.anchor?.playing).toBe(true)
+    report({ state: 'in_ad', holdRev: 1 })
+    wire.acknowledge()
+    expect(session.self?.state).toBe('ready')
+  })
+
+  it('prevents an offset nudge or reset from racing pending alignment or a detected ad', async () => {
+    const { session, report } = setup()
+    await session.action({ action: 'offset', value: 1 })
+    await session.action({ action: 'align' })
+    await session.action({ action: 'offset', value: 1 })
+    expect(session.view().offset).toBe(1)
+    report({ state: 'in_ad' })
+    await session.action({ action: 'clear-offset' })
+    expect(session.view().offset).toBe(1)
+  })
+
+  it('applies a known offset only to the selected copy without ending the hold or seeking the room', async () => {
+    const { session, episode, route } = setup()
+    const generation = session.view().selected!.generation
+    const edit = { action: 'set-offset', value: 15.08, episode, generation } as const
+    await session.action({ action: 'hold' })
+    wire.acknowledge()
+    await session.action({ ...edit, episode: episode + 1 })
+    await session.action({ ...edit, generation: generation + 1 })
+    await session.action({ ...edit, value: Infinity })
+    expect(session.view().offset).toBe(0)
+    await session.action(edit)
+    expect(session.view()).toMatchObject({ manualAd: true, offset: 15.08 })
+    await session.action({ ...edit, value: 15 })
+    expect(route).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        message: expect.objectContaining({ target: 55, manualAd: true, offset: 15 }),
+      }),
+    )
+    expect(wire.sent).toEqual([])
+    expect(session.room.anchor?.playing).toBe(false)
+  })
+
+  it('keeps both offset directions local, including manual stitched-ad alignment', async () => {
+    const { session, route, episode, report } = setup()
+    await session.action({ action: 'hold' })
+    wire.acknowledge()
+    report({ state: 'in_ad', time: 55, action: 'seek' })
+    expect(wire.sent).toEqual([])
+    await session.action({ action: 'align' })
+    report({ state: 'in_ad', time: 55 })
+    report({ time: 55 })
+    wire.acknowledge()
+    expect(session.view().offset).toBe(15)
+    wire.deliver({ kind: 'seek', episode, position: 90 })
+    expect(route).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: expect.objectContaining({ target: 105 }) }),
+    )
+    report({ time: 120, action: 'seek' })
+    expect(wire.sent).toEqual([{ kind: 'seek', episode, position: 105 }])
+  })
+
+  it('makes a closed tab temporary and returns the participant as away after a bounded wait', () => {
+    const { session, peer, tick } = setup()
+    peer()
+    session.handle({ type: 'tab', tabId: 2, event: 'closed' })
+    tick(2001)
+    expect(session.room.anchor?.playing).toBe(false)
+    tick(30000)
+    expect(session.self?.state).toBe('away')
+    expect(session.room.anchor?.playing).toBe(true)
+  })
+
+  it('expires the last lost player, but an explicit detach cannot auto-claim its tab again', async () => {
+    const { session, route, leave, tick } = setup()
+    await session.action({ action: 'detach' })
+    wire.acknowledge()
+    route.mockClear()
+    session.handle({ type: 'tab', tabId: 2, event: 'visible', page })
+    expect(route).not.toHaveBeenCalled()
+    tick(EMPTY_ROOM_MS + 1)
+    expect(leave).toHaveBeenCalledTimes(1)
+  })
+
+  it('requires a choice for mid-episode navigation even when following is enabled', async () => {
+    const { session, route, proposed } = setup()
+    await session.action({ action: 'follow', on: true })
+    route.mockClear()
+    proposed()
+    expect(session.view().proposed?.title).toBe('Second')
+    expect(wire.sent).toEqual([])
+    expect(
+      route.mock.calls.some(([event]) => event.type === 'driver' && event.message.type === 'sync'),
+    ).toBe(false)
+    await session.action({ action: 'decline-next' })
+    wire.acknowledge()
+    expect(session.view().proposed).toBeUndefined()
+    expect(session.self?.state).toBe('away')
+  })
+
+  it('holds a natural next episode for confirmation and renews only its own local driver', async () => {
+    const { session, route, proposed, report, episode, tick } = setup()
+    report({ time: 204, state: 'ended' })
+    wire.acknowledge()
+    proposed()
+    expect(session.room.episode).toBe(episode)
+    expect(session.view().confirmedNext).toBe(false)
+    route.mockClear()
+    tick(4000)
+    expect(route).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.objectContaining({
+          type: 'sync',
+          videoId: 'second',
+          playing: false,
+          control: false,
+          target: 0,
+        }),
+      }),
+    )
+    await session.action({ action: 'accept-next' })
+    wire.acknowledge()
+    expect(session.room.episode).toBeGreaterThan(episode)
+    expect(session.room.anchor?.title).toBe('Second')
+    expect(session.view().selected?.videoId).toBe('second')
+    expect(session.room.anchor?.playing).toBe(false)
+    report({ time: 0 })
+    wire.acknowledge()
+    expect(session.room.anchor?.playing).toBe(true)
+  })
+
+  it('keeps the old player when another room has claimed the requested tab', async () => {
+    const { session, route } = setup()
+    route.mockClear()
+    await session.action({ action: 'attach', tabId: 33 })
+    expect(session.view().notice).toMatch(/another room/)
+    expect(session.view().selected?.tabId).toBe(2)
+    expect(route).not.toHaveBeenCalled()
+  })
+})

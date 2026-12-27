@@ -1,0 +1,196 @@
+import {
+  expect,
+  test as base,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from '@playwright/test'
+import { baseURL, launchProfile, waitForServices } from './chromium'
+
+export function movie(page: Page) {
+  return new URL(page.url()).pathname === '/iframe-host'
+    ? page.frameLocator('iframe').locator('video#movie')
+    : page.locator('video#movie')
+}
+
+export function position(video: Locator) {
+  return video.evaluate((el) => (el as HTMLVideoElement).currentTime)
+}
+
+// Measure overlapping presentation windows inside the two browser processes.
+// Wall-clock timestamps avoid counting delays between separate CDP replies as drift.
+function sample(locator: Locator) {
+  return locator.evaluate(async (node) => {
+    const video = node as HTMLVideoElement
+    const frames: { time: number; at: number; rate: number }[] = []
+    const capture: VideoFrameRequestCallback = (_, metadata) => {
+      if (!video.paused && !video.seeking && video.readyState >= 3 && metadata.mediaTime >= 0.5) {
+        frames.push({
+          time: metadata.mediaTime,
+          at: performance.timeOrigin + metadata.expectedDisplayTime,
+          rate: video.playbackRate,
+        })
+      }
+      id = video.requestVideoFrameCallback(capture)
+    }
+    let id = video.requestVideoFrameCallback(capture)
+    await new Promise((resolve) => setTimeout(resolve, 1800))
+    video.cancelVideoFrameCallback(id)
+    return {
+      frames,
+      stats: {
+        at: Date.now(),
+        visible: document.visibilityState,
+        time: video.currentTime,
+        paused: video.paused,
+        seeking: video.seeking,
+        readyState: video.readyState,
+        rate: video.playbackRate,
+        bufferedEnd: video.buffered.length ? video.buffered.end(video.buffered.length - 1) : null,
+        count: frames.length,
+      },
+    }
+  })
+}
+
+type Sample = Awaited<ReturnType<typeof sample>>
+
+function frameGap(first: Sample, second: Sample, rightInsertSeconds = 0) {
+  const gaps: number[] = []
+  for (const a of first.frames) {
+    const b = second.frames.reduce(
+      (nearest, item) =>
+        !nearest || Math.abs(item.at - a.at) < Math.abs(nearest.at - a.at) ? item : nearest,
+      second.frames[0],
+    )
+    if (!b || Math.abs(a.at - b.at) > 40) continue
+    gaps.push(Math.abs(a.time - (b.time - rightInsertSeconds + ((a.at - b.at) * b.rate) / 1000)))
+  }
+  // A single lucky frame gives a misleading result. Require a median of three or more.
+  const median =
+    gaps.length >= 3 ? gaps.sort((a, b) => a - b)[Math.floor(gaps.length / 2)] : undefined
+  return { left: first.stats, right: second.stats, matched: gaps.length, median }
+}
+
+export async function measureGap(left: Locator, right: Locator, rightInsertSeconds = 0) {
+  const [first, second] = await Promise.all([sample(left), sample(right)])
+  return frameGap(first, second, rightInsertSeconds)
+}
+
+// Sample all profiles in one window so pairwise results cover the same moments.
+export async function measureGroup(players: Locator[]) {
+  const samples = await Promise.all(players.map(sample))
+  return samples.flatMap((first, i) =>
+    samples.slice(i + 1).map((second) => frameGap(first, second)),
+  )
+}
+
+export async function expectTogether(left: Friend, right: Friend) {
+  const samples: Array<Awaited<ReturnType<typeof measureGap>> & { roomTime: string[] }> = []
+  try {
+    await expect
+      .poll(async () => {
+        const result = await measureGap(left.video, right.video)
+        const roomTime = await Promise.all(
+          [left, right].map((friend) => friend.panel.getByTestId('seek').inputValue()),
+        )
+        samples.push({ ...result, roomTime })
+        return result.median ?? Infinity
+      })
+      .toBeLessThanOrEqual(0.15)
+  } catch (error) {
+    // Keep only the media clocks and playback flags. Never attach private room state.
+    await test.info().attach('playback-clocks', {
+      body: JSON.stringify(samples, null, 2),
+      contentType: 'application/json',
+    })
+    throw error
+  }
+}
+
+interface Friend {
+  page: Page
+  panel: Page
+  video: Locator
+}
+
+/** Use an extension window for the panel to keep the selected media visible on both profiles. */
+export async function openPanel(page: Page) {
+  await page.bringToFront()
+  const context = page.context()
+  const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
+  const panelOpened = context.waitForEvent('page', (p) => p.url().includes('sidepanel.html?tabId='))
+  await worker.evaluate(async (url) => {
+    // A separate popup can stay focused even after CDP brings a player to the front.
+    const tabs = (await chrome.tabs.query({})).filter((tab) => tab.url === url)
+    const tab = tabs.length === 1 ? tabs[0] : undefined
+    if (!tab?.id) throw new Error('Expected one player at this fixture URL')
+    await chrome.windows.create({
+      type: 'popup',
+      width: 420,
+      height: 800,
+      focused: true,
+      url: chrome.runtime.getURL('sidepanel.html?tabId=' + tab.id),
+    })
+  }, page.url())
+  const panel = await panelOpened
+  await panel.waitForURL('chrome-extension://*/sidepanel.html?*')
+  return panel
+}
+
+// Playwright includes fill arguments in failures. Never echo an invitation into CI.
+export async function fillInvite(panel: Page, value: string) {
+  try {
+    await panel.getByTestId('join-input').fill(value)
+  } catch {
+    throw new Error('Could not fill the invitation field.')
+  }
+}
+
+export async function connect(page: Page, name: string, invite?: string): Promise<Friend> {
+  const panel = await openPanel(page)
+  await panel.getByTestId('nickname').fill(name)
+  if (invite) await fillInvite(panel, invite)
+  await panel.getByTestId(invite ? 'join' : 'create').click()
+  await expect(panel.getByTestId('connected')).toBeVisible()
+  await panel.getByTestId('share').click()
+  await expect(panel.getByTestId('attached')).toBeVisible()
+  return { page, panel, video: movie(page) }
+}
+
+type Start = (firstRoute?: string, secondRoute?: string) => Promise<{ mia: Friend; guest: Page }>
+type Pair = (firstRoute: string, secondRoute?: string) => Promise<{ mia: Friend; sam: Friend }>
+
+export const test = base.extend<{ start: Start; pair: Pair }>({
+  start: async ({ headless }, use) => {
+    const profiles: BrowserContext[] = []
+    async function load(route: string) {
+      const context = await launchProfile(headless)
+      profiles.push(context)
+      context.setDefaultTimeout(20_000)
+      const page = context.pages()[0] ?? (await context.newPage())
+      await page.goto(baseURL + route)
+      return page
+    }
+    await waitForServices()
+    try {
+      await use(async (firstRoute = '/basic', secondRoute = firstRoute) => {
+        const [left, right] = await Promise.allSettled([load(firstRoute), load(secondRoute)])
+        if (left.status === 'rejected') throw left.reason
+        if (right.status === 'rejected') throw right.reason
+        return { mia: await connect(left.value, 'Mia'), guest: right.value }
+      })
+    } finally {
+      await Promise.all(profiles.map((context) => context.close()))
+    }
+  },
+  pair: async ({ start }, use) => {
+    await use(async (firstRoute, secondRoute) => {
+      const { mia, guest } = await start(firstRoute, secondRoute)
+      const invitation = await mia.panel.getByTestId('invite').inputValue()
+      if (!invitation.includes('#')) throw new Error('Missing private invitation')
+      const sam = await connect(guest, 'Sam', invitation)
+      return { mia, sam }
+    })
+  },
+})

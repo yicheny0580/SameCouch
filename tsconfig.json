@@ -1,0 +1,24 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node", "chrome", "vite/client"],
+    "jsx": "react-jsx"
+  },
+  "include": [
+    "apps/**/*.ts",
+    "apps/**/*.tsx",
+    "packages/**/*.ts",
+    "scripts/**/*.ts",
+    "e2e/**/*.ts",
+    "*.ts"
+  ],
+  "exclude": [
+    "apps/worker/src",
+    "**/node_modules",
+    "**/dist",
+    "**/.wrangler",
+    "coverage",
+    "artifacts"
+  ]
+}

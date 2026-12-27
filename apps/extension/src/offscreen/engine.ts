@@ -1,0 +1,170 @@
+import { createRoom, joinRoom, redeemCode, type Credentials } from '@samecouch/protocol'
+import type { Input, Output, PanelMessage, Resume } from '../shared'
+import { Session } from './session'
+import { relay } from './transport'
+
+declare const SAMECOUCH_JOIN: string
+const send = (msg: Output) => globalThis.postMessage(msg)
+const sessions = new Map<string, Session>()
+let error: string | undefined
+let focus: string | undefined
+let pairing: string | undefined
+let busy = false
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+let scheduled = false
+const observed = new Map<number, number>()
+let watchdog: ReturnType<typeof setInterval> | undefined
+
+function inUse(tabId: number, except?: string) {
+  for (const session of sessions.values()) {
+    if (session.id === except) continue
+    const s = session.selection
+    if (s.current?.tabId === tabId || s.pending?.tabId === tabId || s.scanTab === tabId) return true
+  }
+  return false
+}
+function discovery() {
+  const now = Date.now()
+  for (const [tabId, last] of observed) {
+    if (!inUse(tabId)) {
+      observed.delete(tabId)
+      send({ to: 'router', type: 'discovery', action: 'release', tabId })
+    } else if (now - last >= 15_000) {
+      observed.set(tabId, now)
+      send({ to: 'router', type: 'discovery', action: 'observe', tabId })
+    }
+  }
+}
+
+function tick() {
+  for (const session of sessions.values()) session.tick()
+  discovery()
+}
+
+function output() {
+  scheduled = false
+  discovery()
+  if (!sessions.size && watchdog !== undefined) {
+    clearInterval(watchdog)
+    watchdog = undefined
+  }
+  send({
+    to: 'panel',
+    sessions: Array.from(sessions.values(), (s) => s.view()),
+    focus,
+    error,
+    busy,
+    pairing,
+  })
+  focus = undefined
+}
+
+function changed() {
+  if (!scheduled) {
+    scheduled = true
+    queueMicrotask(output)
+  }
+  if (saveTimer === undefined) saveTimer = setTimeout(checkpoint, 100)
+}
+function checkpoint() {
+  clearTimeout(saveTimer)
+  saveTimer = undefined
+  const live = [...sessions.values()].filter((s) => s.transport.state !== 'closed')
+  send({ to: 'router', type: 'save', sessions: live.map((s) => s.save()) })
+}
+
+function open(credentials: Credentials, name: string, saved?: Resume) {
+  const id = credentials.roomId
+  if (!saved) focus = id
+  const existing = sessions.get(id)
+  if (existing) {
+    if (existing.transport.state !== 'closed') {
+      changed()
+      return
+    }
+    existing.close()
+    sessions.delete(id)
+  }
+  const session = new Session(
+    credentials,
+    name,
+    {
+      route: (message) => {
+        if (message.type === 'inject') observed.set(message.tabId, Date.now())
+        send(message)
+      },
+      changed,
+      claim: (tabId) => !inUse(tabId, id),
+      leave: (reason) => {
+        if (reason) error = reason
+        session.close()
+        sessions.delete(id)
+        changed()
+        checkpoint()
+      },
+    },
+    saved,
+  )
+  sessions.set(id, session)
+  watchdog ??= setInterval(tick, 250)
+  session.transport.client.connect()
+  changed()
+}
+
+async function panel({ roomId, intent }: PanelMessage) {
+  if (intent.action === 'list') {
+    output()
+    return
+  }
+  error = undefined
+  if (intent.action === 'create' || intent.action === 'join') {
+    if (busy) return
+    busy = true
+    changed()
+    try {
+      const name = intent.name.trim().slice(0, 32) || 'Guest'
+      if (intent.action === 'create') open(await createRoom(), name)
+      else {
+        const value = intent.value.trim()
+        const link = /^https?:\/\//i.test(value)
+          ? value
+          : await redeemCode(relay, value, (fp) => {
+              pairing = fp
+              changed()
+            })
+        if (URL.parse(link)?.origin !== SAMECOUCH_JOIN)
+          throw new Error('Use an invite from this SameCouch server.')
+        open(await joinRoom(link), name)
+      }
+    } finally {
+      pairing = undefined
+      busy = false
+      changed()
+    }
+    return
+  }
+  if (roomId) await sessions.get(roomId)?.action(intent)
+  changed()
+}
+
+globalThis.onmessage = (event: MessageEvent<Input>) => {
+  const message = event.data
+  switch (message.type) {
+    case 'restore':
+      for (const saved of message.sessions) {
+        // A live peer may have resumed after this local checkpoint. Only the
+        // transport can distinguish a stale lone copy from a surviving room.
+        open(saved.credentials, saved.name, saved)
+      }
+      changed()
+      break
+    case 'panel':
+      void panel(message).catch((reason: unknown) => {
+        error = reason instanceof Error ? reason.message : 'Could not update this room.'
+        changed()
+      })
+      break
+    default:
+      for (const session of sessions.values()) session.handle(message)
+  }
+}

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Privacy · SameCouch</title>
+    <link rel="icon" href="/couch.svg" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main class="policy">
+      <header>
+        <a href="/"><img src="/couch.svg" width="34" height="34" alt="" />SameCouch</a>
+      </header>
+      <article>
+        <h1>Room privacy</h1>
+        <p>
+          Each person watches their own video. SameCouch never captures or sends your screen,
+          microphone, camera, audio or video. You do not need an account.
+        </p>
+        <p>
+          SameCouch uses and shares data only to run and secure your watch room. It complies with
+          the Chrome Web Store User Data Policy, including its Limited Use requirements.
+        </p>
+        <h2>What friends receive</h2>
+        <p>
+          Sharing a video sends its page title, a cleaned page link and playback details to your
+          room. Check the page before sharing. A title, path or episode identifier can reveal
+          private information. Other members can see your nickname, viewing status, chat and
+          reactions. They can copy messages or forward an invitation. Anyone with the full link can
+          join while the room is active.
+        </p>
+        <h2>How an invitation works</h2>
+        <p>
+          The room key travels in the part of the link after the hash sign. Browsers leave this part
+          out of requests to the landing server. The extension reads it locally. Your browser
+          history, clipboard, messaging app and software with access to the page may have a copy. A
+          one-time pairing code lets two browsers find each other using an identifier derived from
+          the code. After a participant checks and approves the verification string, their browser
+          sends an encrypted invitation to the other browser.
+        </p>
+        <h2>Video sites and permissions</h2>
+        <p>
+          When you attach a tab, the extension looks for video players, including embedded frames.
+          It reads playback events and controls your selected player. To distinguish your controls
+          from automatic changes, it checks the timing of clicks, key presses and drags locally.
+          This check does not record what you type or where the pointer moves. Grant access to
+          additional player sites or later visits only if you want it. Remove those permissions in
+          Chrome’s extension settings. An attached player can recover after a refresh. If you turn
+          on Follow this series, SameCouch can automatically share a recognized next episode’s title
+          and link with your room and move the finished tab to that episode.
+        </p>
+        <h2>Relay and retention</h2>
+        <p>
+          Browsers encrypt playback, page links, chat, reactions and nicknames before sending them.
+          Cloudflare hosts the landing page and relay. It receives IP addresses to handle network
+          connections. SameCouch does not determine your location. Cloudflare can see random room
+          and participant identifiers, connection times, membership, public verification data,
+          message sizes and timing. The relay keeps a bounded window of encrypted packets on live
+          connections. It writes no watch or chat database. Network providers may retain operational
+          logs.
+        </p>
+        <p>
+          The extension keeps current room keys, recent messages and recovery details in
+          browser-session memory. Leaving clears that room from this browser. Other participants can
+          keep their current copies. Closing a video tab alone keeps you in the room. Your last
+          nickname is stored locally until you change it or remove the extension. No advertising,
+          analytics, tracking pixels or sale of your data. Your data is never used for credit
+          decisions.
+        </p>
+        <h2>Questions and removal</h2>
+        <p>
+          Use Leave room to disconnect. You can clear local information by removing the extension.
+          For privacy questions, use the developer contact in the SameCouch Chrome Web Store
+          listing.
+        </p>
+      </article>
+    </main>
+  </body>
+</html>

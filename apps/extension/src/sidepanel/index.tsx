@@ -1,0 +1,117 @@
+import { useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Plus, X } from 'lucide-react'
+import './style.css'
+import type { PanelState } from '../shared'
+import { Brand, type Run } from './common'
+import { listen, send } from './api'
+import { Welcome } from './welcome'
+import { Chat, Invite, People } from './social'
+import { Alignment, Attachment, Settings, Watch } from './watch'
+
+function App() {
+  const [snapshot, update] = useState<PanelState>({ to: 'panel', sessions: [], busy: false })
+  const [choice, choose] = useState<string>()
+  const [start, showStart] = useState(false)
+  const [error, showError] = useState('')
+  const session = snapshot.sessions.find((s) => s.id === choice) ?? snapshot.sessions[0]
+  const run: Run = (intent) => {
+    showError('')
+    void send(intent, session?.id)
+      .then((ok) => {
+        if (!ok) showError('Reopen the panel to reconnect.')
+      })
+      .catch(() => showError('Reopen the panel to reconnect.'))
+  }
+  useEffect(() => {
+    const remove = listen((state) => {
+      update(state)
+      if (state.focus) {
+        choose(state.focus)
+        showStart(false)
+      }
+    })
+    void send({ action: 'list' }).catch(() => showError('Reopen the panel to reconnect.'))
+    return remove
+  }, [])
+  const active = session && !start ? session : undefined
+  const connected = active?.connection === 'online'
+  return (
+    <div className="shell">
+      <header className="flex items-center gap-2 flex-wrap">
+        <Brand />
+        {active && (
+          <>
+            <span
+              role="status"
+              data-testid={connected ? 'connected' : 'connection'}
+              className={'connection ' + active.connection}
+              title={connected ? 'Connected · End-to-end encrypted' : active.connection}
+            >
+              <span className="dot" />
+              <span className={connected ? 'sr-only' : ''}>
+                {connected ? 'Connected' : active.connection}
+              </span>
+            </span>
+            {connected && <Invite key={active.id} session={active} run={run} />}
+          </>
+        )}
+        {start && session && (
+          <button className="link ml-auto" onClick={() => showStart(false)}>
+            Back to room
+          </button>
+        )}
+      </header>
+      {(error || snapshot.error) && (
+        <div role="alert" className="notice flex items-center justify-between">
+          {error || snapshot.error}
+          <button className="icon" aria-label="Dismiss" onClick={() => run({ action: 'dismiss' })}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+      {active ? (
+        <main className="room" key={active.id}>
+          {snapshot.sessions.length > 1 && (
+            <select
+              aria-label="Current room"
+              className="room-select"
+              value={active.id}
+              onChange={(e) => choose(e.target.value)}
+            >
+              {snapshot.sessions.map((s, i) => (
+                <option key={s.id} value={s.id}>
+                  {i + 1} · {s.room.anchor?.title || s.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <Watch session={active} run={run} />
+          <Attachment session={active} run={run} />
+          {active.selected && <Alignment session={active} run={run} />}
+          <Settings session={active} run={run} />
+          <People session={active} run={run} />
+          <Chat session={active} run={run} />
+          <footer className="flex items-center justify-between gap-1">
+            <button className="quiet" onClick={() => showStart(true)}>
+              <Plus size={14} />
+              Another room
+            </button>
+            <button
+              className="quiet leave"
+              data-testid="leave"
+              onClick={() => run({ action: 'leave' })}
+            >
+              Leave room
+            </button>
+          </footer>
+        </main>
+      ) : (
+        <Welcome state={snapshot} run={run} />
+      )}
+    </div>
+  )
+}
+
+const root = document.getElementById('root')
+if (root) createRoot(root).render(<App />)

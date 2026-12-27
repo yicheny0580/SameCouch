@@ -1,0 +1,259 @@
+// @vitest-environment jsdom
+import { cleanup, render } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { initialRoom } from '@samecouch/sync-core/room'
+import type { Intent, SessionView } from '../shared'
+import { Welcome } from './welcome'
+import { Attachment, Watch, Settings, Alignment } from './watch'
+import { Chat, People, Invite } from './social'
+import { formatTime } from './api'
+
+const set = vi.fn()
+const request = vi.fn()
+const run = vi.fn<(intent: Intent) => void>()
+const media = {
+  mediaId: 'yt:abcdefghijk',
+  mediaUrl: 'https://www.youtube.com/watch?v=abcdefghijk',
+  title: 'Episode 1',
+  duration: 1200,
+}
+function sample(): SessionView {
+  return {
+    id: 'r',
+    me: 'one',
+    host: true,
+    name: 'Mia',
+    connection: 'online',
+    current: 94,
+    connectedAt: 100,
+    presence: 'ready',
+    candidates: [],
+    scanHosts: [],
+    searching: false,
+    canReopen: true,
+    invite: 'private',
+    offset: 0,
+    manualAd: false,
+    aligning: false,
+    follow: false,
+    precise: false,
+    waiting: false,
+    chat: [],
+    room: {
+      ...initialRoom(),
+      episode: 2,
+      anchor: {
+        ...media,
+        rev: 2,
+        playing: false,
+        rate: 1,
+        anchorMediaTime: 94,
+        anchorServerTime: 0,
+        updatedBy: 'one',
+      },
+      members: { one: { name: 'Mia', host: true, since: 1, state: 'ready', next: null } },
+    },
+  }
+}
+
+beforeEach(() => {
+  vi.stubGlobal('SAMECOUCH_LOCAL', false)
+  vi.stubGlobal('SAMECOUCH_JOIN', 'https://join.watch')
+  vi.stubGlobal('chrome', {
+    storage: { local: { get: async () => ({}), set } },
+    permissions: { request },
+    tabs: { query: async () => [{ id: 10 }] },
+  })
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.clearAllMocks()
+})
+describe('panel controls', () => {
+  it('explains what joining shares before sending anything', () => {
+    render(<Welcome run={run} state={{ to: 'panel', sessions: [], busy: false }} />)
+    expect(screen.getByText(/name, playback status and messages/)).toBeTruthy()
+    const link = screen.getByRole('link', { name: 'Privacy' })
+    expect(link.getAttribute('href')).toBe('https://join.watch/privacy.html')
+    expect(link.getAttribute('rel')).toContain('noreferrer')
+    expect(run).not.toHaveBeenCalled()
+    expect(set).not.toHaveBeenCalled()
+  })
+
+  it('saves only a nickname and dispatches the trimmed invite once', () => {
+    render(<Welcome run={run} state={{ to: 'panel', sessions: [], busy: false }} />)
+    const submit = screen.getByRole('button', { name: 'Join' })
+    expect(submit.hasAttribute('disabled')).toBe(true)
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' Mia ' } })
+    fireEvent.change(screen.getByLabelText('Invite link or code'), {
+      target: { value: ' private-link ' },
+    })
+    fireEvent.click(submit)
+    expect(run).toHaveBeenCalledExactlyOnceWith({
+      action: 'join',
+      name: 'Mia',
+      value: 'private-link',
+    })
+    expect(set).toHaveBeenCalledExactlyOnceWith({ nickname: 'Mia' })
+  })
+
+  it('requests only the chosen frame origin and rescans only after approval', async () => {
+    const s = sample()
+    s.scanHosts = ['https://player.example/*']
+    request.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    render(<Attachment session={s} run={run} />)
+    const allow = screen.getByRole('button', { name: 'Allow player on player.example' })
+    fireEvent.click(allow)
+    expect((await screen.findByRole('status')).textContent).toContain('declined')
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.click(allow)
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'attach', tabId: 10 }),
+    )
+    expect(request).toHaveBeenCalledWith({ origins: ['https://player.example/*'] })
+  })
+
+  it('identifies an automatic break without offering to hold or align to the ad', () => {
+    const s = sample()
+    s.presence = 'in_ad'
+    const screen = render(<Alignment session={s} run={run} />)
+    expect(screen.getByTestId('ad-toggle').textContent).toBe('Ad detected')
+    fireEvent.click(screen.getByTestId('ad-toggle'))
+    fireEvent.click(screen.getByTestId('align'))
+    fireEvent.click(screen.getByTestId('offset-minus'))
+    fireEvent.click(screen.getByTestId('offset-plus'))
+    expect(run).not.toHaveBeenCalled()
+    s.presence = 'ready'
+    screen.rerender(<Alignment session={s} run={run} />)
+    expect(screen.getByTestId('ad-toggle').textContent).toBe('Hold for ad')
+    fireEvent.click(screen.getByTestId('ad-toggle'))
+    expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'hold' })
+  })
+
+  it('disables shared playback when locked and keeps local alignment independent', () => {
+    const s = sample()
+    s.room.locked = true
+    s.host = false
+    render(
+      <>
+        <Watch session={s} run={run} />
+        <Alignment session={s} run={run} />
+        <Settings session={s} run={run} />
+      </>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Play room' }))
+    expect(screen.getByRole('slider').hasAttribute('disabled')).toBe(true)
+    expect(screen.getByLabelText('Room speed').hasAttribute('disabled')).toBe(true)
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByLabelText('Minus one second'))
+    expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'offset', value: -1 })
+  })
+
+  it('preserves two forward clicks without waiting for a fresh panel snapshot', () => {
+    const s = sample()
+    s.current = 4
+    render(<Watch session={s} run={run} />)
+    const next = screen.getByLabelText('Forward 10 seconds')
+    fireEvent.click(next)
+    fireEvent.click(next)
+    expect(run.mock.calls.slice(-2)).toEqual([
+      [{ action: 'skip', value: 10 }],
+      [{ action: 'skip', value: 10 }],
+    ])
+  })
+
+  it('edits the displayed offset without submitting intermediate, invalid or stale values', () => {
+    const s = sample()
+    s.selected = {
+      ...media,
+      label: 'My cut',
+      page: media.mediaUrl,
+      generation: 4,
+      tabId: 3,
+      frameId: 0,
+      documentId: 'doc',
+      videoId: 'movie',
+      time: 57,
+      paused: true,
+      rate: 1,
+      score: 5,
+    }
+    s.offset = 15.4
+    const ui = render(<Alignment session={s} run={run} />)
+    fireEvent.click(screen.getByTestId('offset'))
+    const input = screen.getByLabelText('My offset in seconds')
+    fireEvent.change(input, { target: { value: '1e8' } })
+    fireEvent.click(screen.getByLabelText('Apply offset'))
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: '-0,25' } })
+    fireEvent.click(screen.getByLabelText('Apply offset'))
+    expect(run).toHaveBeenCalledExactlyOnceWith({
+      action: 'set-offset',
+      value: -0.25,
+      episode: 2,
+      generation: 4,
+    })
+    fireEvent.click(screen.getByTestId('offset'))
+    fireEvent.keyDown(screen.getByLabelText('My offset in seconds'), { key: 'Escape' })
+    expect(screen.getByTestId('offset').textContent).toBe('+15.40s')
+    fireEvent.click(screen.getByTestId('offset'))
+    s.room.episode++
+    ui.rerender(<Alignment session={s} run={run} />)
+    expect(screen.queryByLabelText('My offset in seconds')).toBeNull()
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('handles keyboard seeking, backward steps, replay and a long duration', () => {
+    const s = sample()
+    s.current = 4
+    const ui = render(<Watch session={s} run={run} />)
+    fireEvent.click(screen.getByLabelText('Back 10 seconds'))
+    expect(run).toHaveBeenLastCalledWith({ action: 'skip', value: -10 })
+    const slider = screen.getByRole('slider')
+    fireEvent.change(slider, { target: { value: '86' } })
+    fireEvent.keyUp(slider, { key: 'ArrowRight' })
+    expect(run).toHaveBeenLastCalledWith({ action: 'seek', value: 86 })
+    s.room.members.one!.state = 'ended'
+    ui.rerender(<Watch session={s} run={run} />)
+    fireEvent.click(screen.getByLabelText('Replay episode'))
+    expect(run.mock.calls.slice(-2)).toEqual([[{ action: 'seek', value: 0 }], [{ action: 'play' }]])
+    expect(formatTime(7384.3)).toBe('2:03:04')
+  })
+
+  it('shows reactions on request and keeps chat text inert', () => {
+    const s = sample()
+    s.chat = [
+      { seq: 3, from: 'two', name: 'Sam', text: '<video src="private">', time: 1, reaction: false },
+    ]
+    render(<Chat session={s} run={run} />)
+    expect(screen.getByRole('log').querySelector('video')).toBeNull()
+    expect(screen.queryByTestId('reaction')).toBeNull()
+    fireEvent.click(screen.getByLabelText('Reactions'))
+    fireEvent.click(screen.getByTestId('reaction'))
+    expect(run).toHaveBeenCalledWith({ action: 'reaction', value: '❤️' })
+    const field = screen.getByLabelText('Message')
+    fireEvent.change(field, { target: { value: ' Next? ' } })
+    fireEvent.click(screen.getByLabelText('Send message'))
+    expect(run).toHaveBeenCalledWith({ action: 'chat', value: 'Next?' })
+  })
+
+  it('lets a guest rename in place and keeps the private link hidden until requested', () => {
+    const s = sample()
+    render(
+      <>
+        <Invite session={s} run={run} />
+        <People session={s} run={run} />
+      </>,
+    )
+    expect(screen.queryByLabelText('Nickname')).toBeNull()
+    fireEvent.click(screen.getByLabelText('Change nickname'))
+    fireEvent.change(screen.getByLabelText('Nickname'), { target: { value: ' Ana ' } })
+    fireEvent.click(screen.getByText('Save'))
+    expect(run).toHaveBeenCalledWith({ action: 'name', value: 'Ana' })
+    expect(screen.getByTestId('invite').closest('[hidden]')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('invite-tab'))
+    expect(screen.getByTestId('invite').closest('[hidden]')).toBeNull()
+  })
+})

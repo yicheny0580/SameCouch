@@ -1,0 +1,10 @@
+{
+  "name": "@samecouch/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 4173 --strictPort --host localhost",
+    "build": "vite build"
+  }
+}

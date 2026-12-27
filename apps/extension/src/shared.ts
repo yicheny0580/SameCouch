@@ -1,0 +1,154 @@
+import type { Credentials } from '@samecouch/protocol'
+import type { Media, Room, Presence } from '@samecouch/protocol/messages'
+import type { Candidate, DriverMessage, FrameMessage } from './types'
+
+export interface FrameAddress {
+  tabId: number
+  frameId: number
+  documentId: string
+}
+export interface TabInfo {
+  tabId: number
+  page: string
+  title: string
+}
+export interface Player extends FrameAddress, Candidate {
+  page: string
+  label: string
+}
+export interface Selected extends Player {
+  generation: number
+}
+export type ChatItem = {
+  from: string
+  name: string
+  text: string
+  seq: number
+  time: number
+  reaction: boolean
+}
+export interface Resume {
+  credentials: Credentials
+  name: string
+  room: Room
+  selected?: Selected
+  lastPlayer?: Player
+  /** Local time of the original player loss, independent of checkpoint writes. */
+  lostAt?: number
+  recoverySince?: number
+  offset: number
+  follow: boolean
+  precise?: boolean
+  chat: ChatItem[]
+  updated: number
+  lastServerTime?: number
+}
+
+export type Intent =
+  | { action: 'create'; name: string }
+  | { action: 'join'; name: string; value: string }
+  | {
+      action: 'list' | 'leave' | 'unlock-pair' | 'code' | 'cancel-code' | 'dismiss' | 'cancel-scan'
+    }
+  | { action: 'attach' | 'pick'; tabId: number }
+  | { action: 'select'; player: string }
+  | { action: 'reopen' }
+  | {
+      action:
+        | 'play'
+        | 'pause'
+        | 'continue'
+        | 'hold'
+        | 'align'
+        | 'clear-offset'
+        | 'detach'
+        | 'switch'
+        | 'accept-next'
+        | 'match-next'
+        | 'decline-next'
+    }
+  | { action: 'rate' | 'seek' | 'offset'; value: number }
+  | { action: 'set-offset'; value: number; generation: number; episode: number }
+  | { action: 'skip'; value: -10 | 10 }
+  | { action: 'couch' | 'lock' | 'follow' | 'precise'; on: boolean }
+  | { action: 'chat' | 'reaction' | 'name'; value: string }
+export interface PanelMessage {
+  to: 'sw'
+  type: 'panel'
+  roomId?: string
+  intent: Intent
+}
+export type Input =
+  | PanelMessage
+  | { type: 'restore'; sessions: Resume[] }
+  | {
+      type: 'tab'
+      tabId: number
+      event: 'reloading' | 'closed' | 'visible' | 'discarded' | 'scan'
+      page?: string
+    }
+  | {
+      type: 'permission'
+      roomId: string
+      tabId: number
+      hosts: string[]
+      error?: string
+      documents?: string[]
+    }
+  | { type: 'frame'; source: FrameAddress; tab: TabInfo; message: FrameMessage }
+
+export type ConnectionState = 'connecting' | 'online' | 'offline' | 'closed'
+export interface SessionView {
+  id: string
+  name: string
+  me: string
+  host: boolean
+  connection: ConnectionState
+  room: Room
+  current: number
+  localTime?: number
+  connectedAt: number
+  presence: Presence
+  selected?: Selected
+  candidates: Player[]
+  scanTab?: number
+  scanHosts: string[]
+  searching: boolean
+  invite: string
+  code?: string
+  fingerprint?: string
+  notice?: string
+  offset: number
+  manualAd: boolean
+  aligning: boolean
+  follow: boolean
+  precise: boolean
+  canReopen: boolean
+  proposed?: Media
+  alternative?: Media
+  confirmedNext?: boolean
+  localNext?: boolean
+  waiting: boolean
+  chat: ChatItem[]
+  detail?: string
+}
+export type PanelState = {
+  to: 'panel'
+  sessions: SessionView[]
+  focus?: string
+  error?: string
+  pairing?: string
+  busy: boolean
+}
+export type RouterMessage =
+  | { to: 'router'; type: 'save'; sessions: Resume[] }
+  | { to: 'router'; type: 'inject'; tabId: number; roomId: string }
+  | { to: 'router'; type: 'open'; url: string }
+  | { to: 'router'; type: 'advance'; tabId: number; previous: string; url: string; roomId: string }
+  | { to: 'router'; type: 'driver'; source: FrameAddress; message: DriverMessage }
+  | { to: 'router'; type: 'discovery'; tabId: number; action: 'release' | 'observe' }
+export type Output = PanelState | RouterMessage
+
+export function keyFor(p: Player) {
+  return [p.tabId, p.documentId, p.videoId].join(':')
+}

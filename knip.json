@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/{deploy,dev,docs,doctor,dual,package,validate}.ts",
+        "e2e/{*.spec,*.live,*.group,*.config,deployed}.ts"
+      ],
+      "project": ["scripts/**/*.ts", "e2e/**/*.ts", "*.{ts,mjs}"],
+      "ignoreDependencies": ["scheduler"]
+    },
+    "apps/extension": {
+      "entry": [
+        "src/background/index.ts",
+        "src/content/{index,join,main}.ts",
+        "src/offscreen/{document,engine}.ts",
+        "src/sidepanel/index.tsx"
+      ],
+      "project": ["src/**/*.{ts,tsx,css}"]
+    },
+    "apps/playground": {
+      "entry": ["player.ts"],
+      "project": ["*.ts"]
+    },
+    "apps/web": {
+      "entry": ["src/invite.ts"],
+      "project": ["src/**/*.ts", "*.ts"]
+    },
+    "apps/worker": {
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "packages/*": {
+      "project": ["src/**/*.ts", "{test,tests}/**/*.ts"]
+    }
+  },
+  "ignoreBinaries": ["ffmpeg"]
+}

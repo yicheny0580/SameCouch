@@ -1,0 +1,165 @@
+import { z } from 'zod'
+import type { FrameMessage } from '../types'
+import type { Input, RouterMessage } from '../shared'
+import { shareLink, successor } from '../offscreen/media'
+import { canonicalMediaId } from '@samecouch/protocol'
+
+const videoId = z.string().min(1).max(100)
+const seconds = z.number().nonnegative().max(1e8)
+const candidate = z.object({
+  videoId,
+  mediaId: z.string().max(4096),
+  score: z.number(),
+  duration: seconds,
+  time: seconds,
+  paused: z.boolean(),
+  rate: z.number(),
+  title: z.string().max(250).optional(),
+  usable: z.boolean().optional(),
+})
+const frameSchema = z.discriminatedUnion('type', [
+  z.object({
+    to: z.literal('sw'),
+    type: z.literal('report'),
+    videoId,
+    generation: z.int().nonnegative(),
+    episode: z.int().nonnegative(),
+    holdRev: z.int().nonnegative().optional(),
+    time: seconds,
+    rate: z.number(),
+    detail: z.string().max(200).optional(),
+    state: z.enum(['ready', 'buffering', 'in_ad', 'blocked', 'ended', 'missing']),
+    action: z.enum(['play', 'pause', 'seek', 'rate']).optional(),
+  }),
+  z.object({
+    to: z.literal('sw'),
+    type: z.literal('candidates'),
+    videos: z.array(candidate).max(100),
+  }),
+  z.object({ to: z.literal('sw'), type: z.literal('rescan') }),
+])
+
+export function frameInput(sender: chrome.runtime.MessageSender, data: unknown): Input | undefined {
+  if (!sender.tab?.id || !sender.documentId || sender.frameId === undefined) return
+  const result = frameSchema.safeParse(data)
+  if (!result.success) return
+  const message: FrameMessage = result.data
+  const tabId = sender.tab.id
+  // In a main-frame content script sender.url also works when the tab's metadata is withheld.
+  const page = sender.tab.url ?? (sender.frameId === 0 ? sender.url : undefined)
+  return {
+    type: 'frame',
+    message,
+    source: { tabId, frameId: sender.frameId, documentId: sender.documentId },
+    tab: { tabId, page: page ?? '', title: sender.tab.title ?? '' },
+  }
+}
+
+function frameHosts(): string[] {
+  const origins = new Set<string>()
+  function scan(root: Document | ShadowRoot) {
+    for (const el of root.querySelectorAll('*')) {
+      if (el instanceof HTMLIFrameElement && el.hasAttribute('src')) {
+        const src = URL.parse(el.src)
+        if (
+          src &&
+          ['https:', 'http:'].includes(src.protocol) &&
+          src.origin !== location.origin &&
+          src.origin !== 'https://imasdk.googleapis.com'
+        )
+          origins.add(src.origin)
+      }
+      if (el instanceof HTMLElement && el.localName !== 'iframe') {
+        const shadow = el.shadowRoot ?? chrome.dom?.openOrClosedShadowRoot(el)
+        if (shadow) scan(shadow)
+      }
+    }
+  }
+  scan(document)
+  return [...origins]
+}
+
+async function inject(tabId: number, roomId: string): Promise<Input> {
+  const result: Extract<Input, { type: 'permission' }> = {
+    type: 'permission',
+    roomId,
+    tabId,
+    hosts: [],
+  }
+  try {
+    const target = { tabId, allFrames: true }
+    const frames = await chrome.scripting.executeScript({ target, func: frameHosts })
+    const roots = new Set(frames.flatMap((f) => f.result ?? []))
+    const unique = Array.from(roots)
+      .slice(0, 12)
+      .filter((origin) => /^https?:\/\//.test(origin))
+    result.hosts = (
+      await Promise.all(
+        unique.map(async (origin) => {
+          const url = new URL(origin)
+          const match = url.protocol + '//' + url.hostname + '/*'
+          return (await chrome.permissions.contains({ origins: [match] })) ? '' : match
+        }),
+      )
+    ).filter(Boolean)
+    // The page-world script contains only the feature-tested site adapter, no room data.
+    await chrome.scripting.executeScript({ target, world: 'MAIN', files: ['main.js'] })
+    const injected = await chrome.scripting.executeScript({
+      target,
+      world: 'ISOLATED',
+      files: ['content.js'],
+    })
+    result.documents = injected.map((frame) => frame.documentId)
+  } catch {
+    result.error = 'Open a video page, click the SameCouch toolbar icon on that tab and try again.'
+  }
+  return result
+}
+
+export async function route(msg: RouterMessage, deliver: (input: Input) => Promise<void>) {
+  switch (msg.type) {
+    case 'discovery':
+      await chrome.tabs.sendMessage(msg.tabId, { to: 'driver', type: msg.action }).catch(() => {})
+      break
+    case 'driver': {
+      const { tabId, documentId } = msg.source
+      await chrome.tabs.sendMessage(tabId, msg.message, { documentId }).catch(() => {})
+      break
+    }
+    case 'inject':
+      await deliver(await inject(msg.tabId, msg.roomId))
+      break
+    case 'open': {
+      const url = shareLink(canonicalMediaId(msg.url))
+      if (url && msg.url === url) await chrome.tabs.create({ url })
+      break
+    }
+    case 'advance': {
+      // Never reopen a closed tab or redirect a viewer who already moved on.
+      const tab = await chrome.tabs.get(msg.tabId).catch(() => undefined)
+      const previous = canonicalMediaId(msg.previous)
+      const next = canonicalMediaId(msg.url)
+      if (
+        !tab?.url ||
+        tab.pendingUrl ||
+        tab.discarded ||
+        !successor(previous, next) ||
+        !msg.url ||
+        shareLink(next) !== msg.url ||
+        new URL(tab.url).origin !== new URL(msg.url).origin
+      )
+        break
+      const current = canonicalMediaId(tab.url)
+      if (current === next) {
+        // The site can advance between a viewer's confirmation and the room commit.
+        await deliver({ type: 'tab', tabId: msg.tabId, event: 'visible', page: tab.url })
+      } else if (current === previous) {
+        await chrome.tabs.update(msg.tabId, { url: msg.url })
+      }
+      break
+    }
+    case 'save':
+      await chrome.storage.session.set({ resume: msg.sessions })
+      break
+  }
+}

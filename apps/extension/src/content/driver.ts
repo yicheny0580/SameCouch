@@ -1,0 +1,559 @@
+import {
+  adReason,
+  DriftController,
+  IntentGuard,
+  positionAt,
+  type Action,
+  type MediaDriver,
+} from '@samecouch/sync-core'
+import { canonicalMediaId } from '@samecouch/protocol'
+import type { DriverSync, Report } from '../types'
+import { Autoplay } from './autoplay'
+import { duration, type Entry } from './catalogue'
+import { pauseLocal, seek, shortOverlay, siteAd, siteBlock } from './site'
+
+const heartbeatMs = 1500
+const leaseMs = 12000
+const pointerIdleMs = 5000
+
+/** A binding is never reused across room episodes or physical player replacements. */
+export class Driver implements MediaDriver<DriverSync> {
+  readonly entry: Entry
+  private readonly video: HTMLVideoElement
+  private readonly listeners = new AbortController()
+  private readonly drift = new DriftController()
+  private readonly intent = new IntentGuard()
+  private autoplay: Autoplay
+  private awaitingSite = false
+  private markerTimer?: number
+  private readonly originalPitch: boolean
+  private appliedRate: number | undefined
+  private originalPreload?: string
+  private anchorAt = 0
+  private freshUntil = 0
+  private active = false
+  private unexpectedPause = false
+  private ended = false
+  private lastReport = -Infinity
+  private lastState?: Report['state']
+  private lastDetail?: string
+  private readonly pending = new Set<Action>()
+  private publishTimer = 0
+  private pressed?: { id: number; last: number }
+  private needsPlayable = false
+  private acknowledgeUntil = 0
+  private correctionDue = 0
+  private supersedeSeek: 'room' | 'offset' | undefined
+  private bufferingSince?: number
+  private lastMoved = 0
+  private lastTime = 0
+  private closed = false
+
+  constructor(
+    entry: Entry,
+    private goal: DriverSync,
+    private readonly send: (report: Report) => void,
+  ) {
+    this.entry = entry
+    this.video = entry.video
+    if (goal.offset) this.supersedeSeek = 'offset'
+    this.originalPitch = this.video.preservesPitch
+    this.autoplay = this.makeAutoplay()
+    const options = { capture: true, signal: this.listeners.signal }
+    for (const event of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const) {
+      window.addEventListener(event, this.pointer, options)
+    }
+    window.addEventListener('click', this.gesture, options)
+    window.addEventListener('keydown', this.gesture, options)
+    for (const event of ['play', 'pause', 'seeking', 'ratechange']) {
+      this.video.addEventListener(event, this.onMedia, options)
+    }
+    for (const event of ['canplay', 'seeked', 'playing']) {
+      this.video.addEventListener(event, () => this.tick(), options)
+    }
+    this.video.addEventListener('emptied', this.reset, options)
+    this.video.addEventListener('ended', this.finish, options)
+    this.update(goal)
+  }
+
+  get generation(): number {
+    return this.goal.generation
+  }
+  get episode(): number {
+    return this.goal.episode
+  }
+
+  get expired(): boolean {
+    return performance.now() >= this.freshUntil
+  }
+
+  private ownsMedia(): boolean {
+    return this.video.isConnected && this.entry.mediaId === canonicalMediaId(location.href)
+  }
+
+  private valid(): boolean {
+    return !this.closed && !this.expired && this.ownsMedia()
+  }
+
+  /** The local cut starts later. A paused room freezes the remaining wait. */
+  private beforeStart(now: number): boolean {
+    const { target, playing, rate } = this.goal
+    return target < 0 && (!playing || now - this.anchorAt < (-target * 1000) / rate)
+  }
+
+  private makeAutoplay(): Autoplay {
+    return new Autoplay(
+      this.video,
+      () =>
+        this.valid() &&
+        this.goal.playing &&
+        !this.beforeStart(performance.now()) &&
+        !this.quarantined() &&
+        !this.ended,
+      () => this.intent.expect('play', 1, performance.now()),
+      () => this.ownsMedia(),
+    )
+  }
+
+  quarantined(): boolean {
+    const { video } = this
+    return !!adReason({
+      manual: this.goal.manualAd,
+      site: !!this.entry.stitched?.active || siteAd(video),
+      duration: duration(video),
+      baseline: this.entry.baseline,
+      pausedWithoutGesture: this.unexpectedPause,
+      overlay: this.unexpectedPause && video.paused && shortOverlay(video),
+    })
+  }
+
+  update(goal: DriverSync): void {
+    const holdRev = goal.holdRev ?? 0
+    const previousHold = this.goal.holdRev ?? 0
+    if (goal.at < this.goal.at || goal.seekRev < this.goal.seekRev || holdRev < previousHold) return
+    const now = performance.now()
+    if (holdRev !== previousHold) this.lastState = undefined
+    const adjusted = (goal.offset ?? 0) !== (this.goal.offset ?? 0)
+    const changed = goal.seekRev !== this.goal.seekRev || adjusted
+    // A manually aligned, stitched edition may be longer than the original.
+    // A later rescan must not mistake that deliberate change for a new player.
+    if (this.goal.manualAd && !goal.manualAd && duration(this.video) > 120) {
+      this.entry.baseline = duration(this.video)
+    }
+    if (
+      changed ||
+      holdRev !== previousHold ||
+      goal.manualAd !== this.goal.manualAd ||
+      now >= this.freshUntil
+    ) {
+      this.reset()
+      this.ended = false
+    }
+    if (changed) {
+      this.supersedeSeek = adjusted ? 'offset' : 'room'
+      this.bufferingSince = undefined
+    }
+    if (changed || goal.rate !== this.goal.rate || goal.playing !== this.goal.playing) {
+      this.acknowledgeUntil = 0
+      this.correctionDue = 0
+    }
+    // If a friend's stream enters the break a few frames earlier, an
+    // immediate pause can strand this player just before its own marker.
+    // Never defer a user pause, seek, unrelated stall or ordinary player.
+    if (!goal.adWait || goal.playing || changed || goal.manualAd) this.cancelMarkerWait()
+    else if (
+      this.goal.playing &&
+      this.active &&
+      !this.video.paused &&
+      !this.video.seeking &&
+      this.video.readyState >= 3 &&
+      document.visibilityState === 'visible' &&
+      this.entry.stitched?.nearCue
+    ) {
+      this.markerTimer = window.setTimeout(
+        () => {
+          this.markerTimer = undefined
+          this.tick()
+        },
+        250 / Math.max(1, this.video.playbackRate),
+      )
+    }
+    if (this.goal.control && !goal.control) this.cancelGesture()
+    this.goal = goal
+    this.anchorAt = now - Math.max(0, Date.now() - goal.at)
+    this.freshUntil = now + leaseMs
+    this.tick()
+  }
+
+  private cancelMarkerWait() {
+    clearTimeout(this.markerTimer)
+    this.markerTimer = undefined
+  }
+
+  private readonly reset = (): void => {
+    this.cancelMarkerWait()
+    this.active = false
+    // An edited local offset may arrive during quarantine or before metadata.
+    // Consume it once the player can actually apply the adjustment.
+    if (this.supersedeSeek === 'room') this.supersedeSeek = undefined
+    this.needsPlayable = false
+    this.cancelGesture()
+    this.drift.reset()
+    this.lastMoved = performance.now()
+    this.acknowledgeUntil = 0
+    this.correctionDue = 0
+  }
+
+  private readonly finish = (): void => {
+    if (!this.valid() || this.quarantined() || !this.video.ended) return
+    this.ended = true
+    this.reset()
+    this.report('ended')
+  }
+
+  private readonly gesture = (event: Event): boolean => {
+    if (
+      !event.isTrusted ||
+      !this.active ||
+      !this.goal.control ||
+      !this.valid() ||
+      this.quarantined()
+    )
+      return false
+    const target = event.composedPath()[0]
+    if (
+      target instanceof Element &&
+      target.closest(
+        '[data-samecouch-prompt],textarea,input:not([type=range]),[contenteditable=true]',
+      )
+    )
+      return false
+    if (target instanceof HTMLVideoElement && target !== this.video) return false
+    this.intent.gesture(performance.now())
+    return true
+  }
+
+  private readonly pointer = (event: PointerEvent): void => {
+    if (!event.isTrusted) return
+    if (event.type === 'pointerdown') {
+      if (event.button !== 0 || !event.isPrimary) return
+      if (this.pressed) this.cancelGesture()
+      if (this.gesture(event)) this.pressed = { id: event.pointerId, last: performance.now() }
+      return
+    }
+    if (!this.pressed || this.pressed.id !== event.pointerId) return
+    if (event.type === 'pointermove' && event.buttons & 1) {
+      this.pressed.last = performance.now()
+      this.intent.gesture(this.pressed.last)
+      return
+    }
+    if (event.type !== 'pointerup' || !this.gesture(event)) {
+      this.cancelGesture()
+      return
+    }
+    this.pressed = undefined
+    if (this.pending.size) this.schedulePublish()
+  }
+
+  private cancelGesture(): void {
+    this.pressed = undefined
+    this.intent.clear()
+    this.cancelPublish()
+  }
+
+  private cancelPublish(): void {
+    clearTimeout(this.publishTimer)
+    this.pending.clear()
+    this.publishTimer = 0
+  }
+
+  private readonly onMedia = (event: Event): void => {
+    const { video } = this
+    const now = performance.now()
+    if (!event.isTrusted || !this.valid()) return
+    if (event.type === 'pause')
+      this.unexpectedPause = this.goal.playing && !this.beforeStart(now) && !this.intent.recent(now)
+    if (event.type === 'play') this.unexpectedPause = false
+    if (!this.active || !this.goal.control || this.quarantined() || video.ended) return
+    const action = ({ play: 'play', pause: 'pause', seeking: 'seek', ratechange: 'rate' } as const)[
+      event.type as 'play' | 'pause' | 'seeking' | 'ratechange'
+    ]
+    const value =
+      action === 'seek'
+        ? video.currentTime
+        : action === 'rate'
+          ? video.playbackRate
+          : action === 'play'
+            ? 1
+            : 0
+    if (!this.intent.accept(action, value, now)) return
+    this.pending.add(action)
+    this.schedulePublish()
+  }
+
+  private schedulePublish(): void {
+    clearTimeout(this.publishTimer)
+    this.publishTimer = 0
+    // Keep the native slider in charge until release. Some players pause on
+    // pointerdown and only emit seeking during movement, before pointerup.
+    if (this.pressed && (this.pending.has('seek') || this.pending.has('pause'))) return
+    const { video } = this
+    this.publishTimer = window.setTimeout(() => {
+      const actions = [...this.pending]
+      this.cancelPublish()
+      if (!this.valid() || !this.goal.control || this.quarantined() || video.ended) return
+      for (const kind of actions) {
+        if (kind === 'play' && (video.paused || this.goal.playing)) continue
+        if (kind === 'pause' && (!video.paused || !this.goal.playing)) continue
+        this.acknowledgeUntil = performance.now() + 900
+        this.report('ready', undefined, kind)
+      }
+    }, 160)
+  }
+
+  private report(state: Report['state'], detail?: string, action?: Action): void {
+    const now = performance.now()
+    if (state === 'buffering') {
+      this.bufferingSince ??= now
+      if (now - this.bufferingSince >= 15_000)
+        detail ??= 'Still loading. Check the video or choose another tab.'
+    } else this.bufferingSince = undefined
+    if (
+      !action &&
+      state === this.lastState &&
+      detail === this.lastDetail &&
+      now - this.lastReport < heartbeatMs
+    )
+      return
+    this.lastReport = now
+    this.lastState = state
+    this.lastDetail = detail
+    this.send({
+      videoId: this.entry.id,
+      generation: this.generation,
+      episode: this.episode,
+      holdRev: this.goal.holdRev,
+      state,
+      time: this.entry.stitched?.current
+        ? this.entry.stitched.timeline.content(this.video.currentTime)
+        : this.video.currentTime,
+      rate: action === 'rate' ? this.video.playbackRate : this.goal.rate,
+      detail,
+      action,
+    })
+  }
+
+  private setRate(rate: number): void {
+    if (Math.abs(this.video.playbackRate - rate) < 0.001) return
+    this.intent.expect('rate', rate, performance.now())
+    try {
+      this.video.preservesPitch = true
+      this.video.playbackRate = rate
+      this.appliedRate = rate
+    } catch {
+      // The controller tracks ignored or rejected rate changes on the next sample.
+    }
+  }
+
+  private restorePreload(): void {
+    if (this.originalPreload === undefined) return
+    if (this.video.getAttribute('preload') === 'auto')
+      this.video.setAttribute('preload', this.originalPreload)
+    this.originalPreload = undefined
+  }
+
+  // Staged episodes can be waiting for their first frame before the room
+  // permits play(). Ask a lazy native player for data without restarting it.
+  private prepareFrame(): void {
+    const { video } = this
+    if (
+      this.originalPreload !== undefined ||
+      !video.paused ||
+      video.networkState !== HTMLMediaElement.NETWORK_IDLE
+    )
+      return
+    const preload = video.getAttribute('preload')
+    if (!preload || !/^(none|metadata)$/i.test(preload)) return
+    this.originalPreload = preload
+    video.preload = 'auto'
+  }
+
+  private restoreSettings(): void {
+    this.restorePreload()
+    if (
+      this.appliedRate !== undefined &&
+      Math.abs(this.video.playbackRate - this.appliedRate) < 0.001
+    ) {
+      this.setRate(this.goal.rate)
+      this.video.preservesPitch = this.originalPitch
+    }
+    this.appliedRate = undefined
+  }
+
+  tick(): void {
+    if (!this.valid()) {
+      this.reset()
+      if (this.ownsMedia()) this.restoreSettings()
+      if (!this.expired) this.report('missing')
+      return
+    }
+    const { video, goal } = this
+    const now = performance.now()
+    const block = siteBlock(video)
+    if (block) {
+      if (!this.awaitingSite) {
+        this.awaitingSite = true
+        this.active = false
+        this.cancelGesture()
+        this.autoplay.close()
+      }
+      this.report('blocked', block)
+      return
+    }
+    if (this.awaitingSite) {
+      this.awaitingSite = false
+      this.lastMoved = now
+      this.autoplay = this.makeAutoplay()
+    }
+    this.autoplay.layout()
+    if (this.quarantined()) {
+      this.reset()
+      this.restoreSettings()
+      this.report('in_ad')
+      return
+    }
+    if (this.ended) {
+      this.report('ended')
+      return
+    }
+    if (this.markerTimer !== undefined) {
+      if (!video.paused && !video.seeking && video.readyState >= 3 && this.entry.stitched?.current)
+        return
+      this.cancelMarkerWait()
+    }
+    if (this.pressed && now - this.pressed.last >= pointerIdleMs) this.cancelGesture()
+    if (this.pending.size || now < this.acknowledgeUntil) {
+      if (this.pressed && this.pending.size) this.report('ready', this.lastDetail)
+      return
+    }
+    const waiting = this.beforeStart(now)
+    const playing = goal.playing && !waiting
+    if (playing || video.error || video.readyState >= 2) this.restorePreload()
+    else this.prepareFrame()
+    if (video.error) {
+      this.active = false
+      this.report('blocked', 'Check the selected video')
+      return
+    }
+    if (!playing && !video.paused && (waiting || video.readyState >= 1)) {
+      this.intent.expect('pause', 0, now)
+      pauseLocal(video)
+    }
+    if (video.readyState < 1) {
+      if (playing && video.preload === 'none' && video.networkState === 1) void this.autoplay.play()
+      this.active = false
+      this.report(waiting ? 'ready' : 'buffering')
+      return
+    }
+    const projected = positionAt({ ...goal, at: this.anchorAt }, now)
+    // Compare in content seconds. Converting a projection just before a break
+    // to stream time here could rewind the viewer by a whole ad on exit.
+    const timeline = this.entry.stitched?.current ? this.entry.stitched.timeline : undefined
+    const target =
+      timeline && !this.supersedeSeek ? timeline.resume(projected, video.currentTime) : projected
+    const content = timeline?.content(video.currentTime) ?? video.currentTime
+    const length = duration(video)
+    const contentLength = timeline?.content(length) ?? length
+    const pastEnd = length > 0 && target >= contentLength
+    if (pastEnd && (video.ended || video.currentTime >= length)) {
+      this.ended = true
+      this.report('ended')
+      return
+    }
+    // A decoder may round a seek to duration back to the last keyframe. Let
+    // the final seconds play through and let the site observe its own ended
+    // event. Repeated room holds must not turn this into an alignment failure.
+    const finalFrames = pastEnd && length - video.currentTime <= 2.5 && !this.supersedeSeek
+    // A stalled media pipeline cannot catch up by issuing more seeks.
+    // If the room pauses while we buffer, require playable data before releasing the hold.
+    if (waiting || video.readyState >= 3) this.needsPlayable = false
+    if (playing && !video.paused && video.readyState < 3) this.needsPlayable = true
+    // A new explicit room command can go back to buffered media even while a
+    // previous request is stuck. Repeated projections cannot reissue that jump.
+    if (
+      this.supersedeSeek ||
+      (!video.seeking && now >= this.correctionDue && (!this.needsPlayable || !this.active))
+    ) {
+      // A local edit can be smaller than the drift threshold. A room seek may
+      // be the echo of this very player's native scrub a few frames earlier.
+      const fineAdjustment = this.supersedeSeek === 'offset'
+      this.supersedeSeek = undefined
+      const correction = this.drift.correct({
+        fineAdjustment,
+        target: finalFrames ? content : contentLength ? Math.min(target, contentLength) : target,
+        time: content,
+        nowMs: now,
+        rate: goal.rate,
+        actualRate: video.playbackRate,
+        playing,
+        seekRev: goal.seekRev,
+        precise: goal.precise,
+      })
+      this.setRate(correction.rate)
+      if (correction.needsAlignment && !waiting) {
+        this.active = false
+        this.report('blocked', 'Select Align from here or choose another player.')
+        return
+      }
+      if (correction.seekTo !== undefined) {
+        const streamTime = timeline?.stream(correction.seekTo) ?? correction.seekTo
+        this.intent.expect('seek', streamTime, now)
+        this.correctionDue = now + 300
+        try {
+          seek(video, streamTime)
+        } catch {
+          if (!waiting) {
+            this.report('buffering')
+            return
+          }
+        }
+      }
+    }
+    if (playing && video.paused && !video.seeking && (!pastEnd || finalFrames))
+      void this.autoplay.play()
+    if (this.autoplay.blocked && !waiting) {
+      this.report('blocked', 'Click to play on the video')
+      return
+    }
+    if (this.lastTime !== video.currentTime || !playing) {
+      this.lastTime = video.currentTime
+      this.lastMoved = now
+    }
+    if (
+      !waiting &&
+      (video.seeking ||
+        this.needsPlayable ||
+        this.autoplay.busy ||
+        video.readyState < (playing ? 3 : 2) ||
+        (playing && (video.paused || now - this.lastMoved > 1200)))
+    ) {
+      this.report('buffering')
+      return
+    }
+    this.active = !video.seeking && video.readyState >= 2
+    this.report('ready', this.autoplay.muted ? 'Click to unmute on the video' : undefined)
+  }
+
+  close(pause: boolean, restore = true): void {
+    if (this.closed) return
+    this.closed = true
+    this.listeners.abort()
+    this.cancelMarkerWait()
+    this.cancelPublish()
+    if (restore && this.ownsMedia()) {
+      if (pause && !this.quarantined()) pauseLocal(this.video)
+      this.restoreSettings()
+    }
+    this.autoplay.close(restore)
+  }
+}
