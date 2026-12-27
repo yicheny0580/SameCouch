@@ -52,6 +52,9 @@ export async function launchProfile(
     chromiumSandbox: process.platform !== 'linux' || process.getuid?.() !== 0,
     args: [
       ...(headless ? ['--disable-gpu'] : []),
+      // Keep the media clock independent of macOS output device changes in
+      // headless profiles. The fixture retains its audio and autoplay rules.
+      ...(headless && process.platform === 'darwin' ? ['--disable-audio-output'] : []),
       ...(toolbar ? ['--enable-unsafe-extension-debugging'] : []),
       '--disable-extensions-except=' + extensions.join(','),
       '--load-extension=' + extensions.join(','),

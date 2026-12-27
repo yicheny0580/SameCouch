@@ -34,6 +34,8 @@ describe('local timeline', () => {
     expect(correct(10.1).rate).toBeCloseTo(1.44)
     expect(correct(10.01)).toEqual({ rate: 1.5 })
     expect(correct(9.8).rate).toBeCloseTo(1.56)
+    expect(correct(9.75).rate).toBeCloseTo(1.56)
+    expect(correct(9.6).rate).toBeCloseTo(1.59)
     expect(correct(8).rate).toBeCloseTo(1.59)
     expect(correct(7.49)).toEqual({ rate: 1.5, seekTo: 10 })
   })
@@ -44,6 +46,17 @@ describe('local timeline', () => {
     expect(drive.correct({ ...sample, time: 9, nowMs: 550, seekRev: 2 }).seekTo).toBe(10)
     drive.reset()
     expect(drive.correct({ ...sample, time: 9, nowMs: 560, seekRev: 2 }).seekTo).toBe(10)
+  })
+
+  it('settles a new pause immediately after a recent seek and still bounds retries', () => {
+    const drive = new DriftController()
+    expect(drive.correct({ ...sample, time: 0, target: 9, playing: false }).seekTo).toBe(9)
+    drive.correct({ ...sample, nowMs: 350, time: 9.05, target: 9.3 })
+    const hold = { ...sample, nowMs: 2200, playing: false, time: 10.99, target: 11.2 }
+    expect(drive.correct(hold).seekTo).toBe(11.2)
+    expect(drive.correct({ ...hold, nowMs: 2600 }).seekTo).toBeUndefined()
+    expect(drive.correct({ ...hold, nowMs: 4700 }).seekTo).toBe(11.2)
+    expect(drive.correct({ ...hold, nowMs: 7200 }).needsAlignment).toBe(true)
   })
 
   it('prepares the first frame when site autoplay got just under 150 ms ahead', () => {

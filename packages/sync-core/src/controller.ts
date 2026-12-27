@@ -46,6 +46,7 @@ export class DriftController {
   private rateSince = 0
   private rateRejected = false
   private nudging = false
+  private wasPlaying = false
 
   reset(): void {
     this.revision = undefined
@@ -54,6 +55,7 @@ export class DriftController {
     this.lastRate = undefined
     this.rateRejected = false
     this.nudging = false
+    this.wasPlaying = false
   }
 
   correct(sample: Observation): Correction {
@@ -65,6 +67,13 @@ export class DriftController {
       this.reset()
       this.revision = seekRev
     }
+    // Freezing a moving clock establishes a new target. A previous seek's
+    // cooldown must not move the paused frame several ticks into a hold.
+    if (this.wasPlaying && !playing) {
+      this.attempts = 0
+      this.lastAttempt = -Infinity
+    }
+    this.wasPlaying = playing
     // Hysteresis keeps tiny timing differences from repeatedly switching rate.
     const tolerance = sample.precise ? 0.06 : 0.15
     // Stage the first frame even if site autoplay got only 100 ms ahead.
@@ -101,7 +110,9 @@ export class DriftController {
         ? { rate, needsAlignment: true }
         : { rate }
     }
-    const adjustment = distance > 0.6 ? 0.06 : 0.04
+    // A late resume can miss a whole 250 ms tick. Catch it up at 6%
+    // until within one tick, then ease back to 4% near the target.
+    const adjustment = distance > 0.25 ? 0.06 : 0.04
     const next = rate * (1 + Math.sign(delta) * adjustment)
     if (next !== this.lastRate) {
       this.lastRate = next
