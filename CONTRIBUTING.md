@@ -19,6 +19,8 @@ pnpm bootstrap
 4. Resolve review threads and update from `main` when it advances. GitHub requires the `verify` check against the current trunk. Squash once and delete the branch. The repository owner can merge a passing change without a second maintainer.
 5. Check [Quality](https://github.com/yicheny0580/SameCouch/actions/workflows/quality.yml) on the merged commit. If a regression reaches trunk, fix it immediately or revert through a short PR. Keep the relay compatible with installed versions.
 
+For a PR with a single commit, a maintainer may fast-forward the exact reviewed head after GitHub marks the PR clean. Check the latest main is its only parent, the tree equals GitHub’s tested merge and `verify` succeeded on the current PR. This preserves a GitHub private commit address when a server-side squash would substitute a personal one. Keep all branch rules active and confirm GitHub recorded the merge.
+
 There is no integration branch or release branch to maintain. [Prepare release](.github/workflows/prepare-release.yml) creates a short-lived PR to update the versions and changelog. Ordinary changes should leave those to the release PR.
 
 ## Review boundaries

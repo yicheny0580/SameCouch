@@ -1,0 +1,91 @@
+name: Chrome Web Store
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Latest GitHub release version, e.g. 0.1.4
+        type: string
+        required: true
+      submit:
+        description: I checked Unlisted visibility, reviewer access and disclosures. Submit for staged review.
+        type: boolean
+        default: false
+
+concurrency: chrome-web-store
+permissions: {}
+
+jobs:
+  store:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment:
+      name: chrome-web-store
+      deployment: false
+    permissions:
+      contents: read
+      attestations: read
+      id-token: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Resolve the latest release on trunk
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$VERSION" = "$(jq -r .version package.json)"
+          test "v$VERSION" = "$(gh release view --json tagName --jq .tagName)"
+          revision=$(git rev-parse --verify "refs/tags/v$VERSION^{commit}")
+          git merge-base --is-ancestor "$revision" "$GITHUB_SHA"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/verify-release
+        with:
+          version: ${{ inputs.version }}
+          revision: ${{ steps.release.outputs.revision }}
+      - name: Set up Node for Store submission
+        if: inputs.submit
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Check protected publisher configuration
+        if: inputs.submit
+        env:
+          PROVIDER: ${{ secrets.CWS_IDENTITY_PROVIDER }}
+          ACCOUNT: ${{ secrets.CWS_SERVICE_ACCOUNT }}
+          PUBLISHER: ${{ secrets.CWS_PUBLISHER_ID }}
+          ITEM: ${{ vars.SAMECOUCH_EXTENSION_ID }}
+        run: |
+          if [[ -z "$PROVIDER" || -z "$ACCOUNT" || -z "$PUBLISHER" || -z "$ITEM" ]]; then
+            echo 'Configure the chrome-web-store environment before requesting review.' >&2
+            exit 1
+          fi
+      - name: Request a short-lived publisher token
+        if: inputs.submit
+        id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ secrets.CWS_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.CWS_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Submit for review with distribution held after approval
+        if: inputs.submit
+        env:
+          CWS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          SAMECOUCH_EXTENSION_ID: ${{ vars.SAMECOUCH_EXTENSION_ID }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/ci-targets.ts --require-main
+          node scripts/chrome-store.ts

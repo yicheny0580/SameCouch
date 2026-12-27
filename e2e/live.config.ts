@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test'
 import local from './playwright.config'
 
-// Explicit opt-in only. No live pages in the normal suite or the CI workflow.
+// Opt in locally or through Extended playback. Quality always uses the local lab.
 export default defineConfig({
   ...local,
   testMatch: '**/*.live.ts',

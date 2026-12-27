@@ -329,26 +329,11 @@ jobs:
     permissions:
       contents: read
       attestations: read
-    env:
-      VERSION: ${{ needs.verify.outputs.release }}
     steps:
-      - name: Download as a signed-out visitor and verify ZIP contents
-        run: |
-          set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          archive="SameCouch-$VERSION.zip"
-          for name in "$archive" "$archive.sha256" LICENSE; do
-            curl --proto '=https' --fail --silent --show-error --location --retry 4 --retry-all-errors \
-              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$VERSION/$name" -o "$name"
-          done
-          sha256sum "$archive" | cmp - "$archive.sha256"
-          unzip -tq "$archive"
-          unzip -p "$archive" LICENSE.txt | cmp - LICENSE
-          unzip -p "$archive" manifest.json | jq -e --arg version "$VERSION" '.version == $version and .manifest_version == 3'
-      - name: Require a hosted build of this exact main commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh attestation verify "SameCouch-$VERSION.zip" --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/quality.yml" \
-            --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/verify-release
+        with:
+          version: ${{ needs.verify.outputs.release }}
+          revision: ${{ github.sha }}
