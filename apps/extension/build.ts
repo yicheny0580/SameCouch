@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import tailwind from '@tailwindcss/vite'
 import { build as bundle } from 'esbuild'
@@ -106,3 +106,4 @@ const manifest: chrome.runtime.ManifestV3 = {
 }
 await writeFile(resolve(dist, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
 await writeFile(resolve(dist, 'NOTICE.txt'), notices())
+await copyFile(resolve(root, 'LICENSE'), resolve(dist, 'LICENSE.txt'))

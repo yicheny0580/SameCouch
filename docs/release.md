@@ -1,12 +1,44 @@
-# From local validation to an unlisted release
+# SameCouch builds and releases
 
 **27 December 2026.** Cloudflare is serving the production relay and invitation pages. Chrome accepted version 0.1.1 for review as **Unlisted**, with automatic publication on approval. The [deployed checks](live-sites.md#production-relay-and-the-submitted-package) use the unpacked release. Installation through Chrome Web Store is a separate check after approval.
 
 For an update, use the existing Cloudflare projects and the same Chrome item. The local `.env` holds endpoint names and the item ID. This repository keeps those values and the private release record out of version control. For a first deployment under a different publisher, follow the provisioning steps below.
 
+## Install the GitHub release
+
+The [latest GitHub release](https://github.com/yicheny0580/SameCouch/releases/latest) is a public download. Each person still needs their own [approved email](access.md) to use the hosted relay. To run independently, use the [local setup](../README.md#try-it-locally).
+
+1. Download `SameCouch-VERSION.zip` and its `.zip.sha256` file. Use the named extension ZIP. GitHub’s automatic source archives contain unbuilt TypeScript.
+2. Check the checksum and, with a signed-in GitHub CLI, the build provenance. Substitute the release version below.
+3. Extract the ZIP into a permanent folder. Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and select the folder containing `manifest.json`. Open SameCouch on a video tab and sign in when prompted. Each browser profile signs in separately.
+4. For updates, replace the files in that folder, reload the extension, then refresh existing video tabs. Avoid enabling two copies of the extension in the same profile. Chrome updates the Store install automatically once published.
+
+```sh
+version=0.1.4
+repo=yicheny0580/SameCouch
+archive="SameCouch-$version.zip"
+shasum -a 256 -c "$archive.sha256"
+revision=$(gh api "repos/$repo/git/ref/tags/v$version" --jq .object.sha)
+gh attestation verify "$archive" --repo "$repo" \
+  --signer-workflow "$repo/.github/workflows/quality.yml" \
+  --source-ref refs/heads/main --source-digest "$revision" --deny-self-hosted-runners
+```
+
 ## GitHub Actions
 
-The [Quality workflow](../.github/workflows/quality.yml) runs actionlint, the frozen install, static checks, unit and integration tests, a production-shaped extension build, sandboxed browser tests and dependency audit. Pull requests have no Cloudflare credentials. The protected GitHub environment is called `production` and permits deployments from the `main` branch only.
+[Quality](../.github/workflows/quality.yml) verifies PRs and `main`. The [trunk rules](../CONTRIBUTING.md) require the combined `verify` job, a current base and resolved review threads. The default token is read-only. Pull requests receive no Cloudflare credentials. The `production` and `release` environments accept only `main`.
+
+| Stage                      | What runs                                                                                                                                                    | Output                                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| Every PR and push to main  | Actionlint, frozen install, formatting, boundaries, types, lint, links, dependency audit, unit and integration coverage on pinned Node and 24.15.0           | Coverage for 7 days                             |
+| Chromium and preview       | Build all apps. Run the compiled Worker in workerd. Exercise the playback lab and toolbar in sandboxed Chromium.                                             | Preview with reserved domains for 7 days        |
+| Verified main              | Reuse the tested Worker. Build the extension and Pages with public production origins. Validate the files, version, permissions and license.                 | Production bundle and hash manifest for 30 days |
+| Changed Cloudflare targets | Check the trunk tip and file hashes on a fresh runner. Deploy the prebuilt files and check the live service.                                                 | Deployment record in `production`               |
+| Version change             | Attest the ZIP, upload a draft, compare GitHub asset digests and publish. Download without credentials and verify the ZIP, license, manifest and provenance. | Permanent versioned GitHub Release              |
+
+The staging jobs pass an artifact ID and an independent digest to each consumer. CI rejects missing, additional or modified files. Deployment and publication read the same production artifact. Every file in that artifact is public. Membership, tokens, invitations, profiles and traces stay out of it. GitHub Release publication installs no project dependencies.
+
+[Extended playback](../.github/workflows/playback.yml) runs the eight-viewer scenario and two full episodes with both panels closed. Start it from Actions or run `gh workflow run playback.yml --ref main`. Enable `live` to add the [public player checks](live-sites.md) from a hosted runner. External account gates, ads, regional restrictions and media availability vary. A signed-in production smoke test still needs two temporary profiles and an approved user.
 
 The public repository has Dependabot alerts, security update pull requests, secret scanning and push protection enabled. Keep these on in GitHub’s code security settings. [Weekly checks](../.github/dependabot.yml) also cover the workspace and pinned actions. Review each patch and its lockfile, and wait for Quality before merging.
 
@@ -24,7 +56,18 @@ For a new installation, provision both services and reserve the Chrome item as d
 
 Use a dedicated [account token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/). Track the actual policy and expiration in the private release record. For rotation, create the replacement first, update the environment secret through Settings or standard input to `gh secret set`, run a manual release, verify its endpoints, then revoke the old credential. Keep Cloudflare credentials out of repository files and command arguments.
 
-Chrome Web Store review is separate. The `store-submission-0.1.1` tag preserves the original source for that ZIP. The current candidate is 0.1.3. Before comparing a release with an independent digest, check out the matching source version. Keep the submitted ZIP and its checksum separate from candidate builds.
+## Release a version
+
+1. Run [Prepare release](../.github/workflows/prepare-release.yml) from `main`. Choose `patch`, `minor` or `major`. For example, `gh workflow run prepare-release.yml --ref main -f bump=patch`. Allow GitHub Actions to create pull requests in the repository's Actions settings.
+2. Review the generated PR. The [generator](../scripts/prepare-release.ts) updates both manifests and prepends a section to `CHANGELOG.md`. [git-cliff](../cliff.toml) groups merged titles since the previous `vX.Y.Z` tag and links to full commits. The first entry covers the available trunk history. Earlier Store tags do not mark GitHub releases. Keep the notes concise and correct for readers.
+3. Approve the PR workflow run if GitHub requests it for a bot-created PR. If main advances, regenerate the PR to include the new changes. A stale release branch is never overwritten. Close its PR and delete that branch before preparing the same version again.
+4. Squash once `verify` passes. [Quality](https://github.com/yicheny0580/SameCouch/actions/workflows/quality.yml) reruns on main, checks the live service even on an extension-only change and publishes the ZIP, checksum and license. Check the final public download job. There is no separate tag push.
+
+For a transient failure, rerun the failed jobs on the same revision. To repeat the full release check from the current trunk, run `gh workflow run quality.yml --ref main -f release_version=0.1.4` with its current version. Add `-f deploy=true` if the Cloudflare rollout also needs repair. The publisher can resume a matching draft. A different tag target, mismatched notes or changed assets stop publication. Investigate a mismatch before retrying. If code changes after publication, ship a higher version.
+
+If creating a PR failed after the branch was pushed, run Prepare release again. It will reuse an identical branch from the same base. If main moved during publication, Quality warns about the missing tag on the next push. Inspect the release list and tag first. If the previous run left an unpublished draft for the old commit, preserve any edits before discarding that draft. Review the changelog against the new tip and update it through a PR as needed. Retry the current version from main. Never move a published tag.
+
+GitHub Releases and unlisted Chrome Web Store submissions have independent lifecycles. The `store-submission-0.1.1` tag identifies the original submission. Keep that ZIP and its checksum separate from new builds. Use the attested GitHub ZIP when submitting an update after the Store checks below.
 
 ## 1. Verify locally
 
@@ -109,7 +152,7 @@ Before submitting this update, arrange owner-approved reviewer access through th
 
 After review and publication, install by unlisted link in two fresh Chrome profiles. Check join, code approval, playback, navigation, recovery and a full [live-site pass](../apps/playground/README.md#live-site-checks). Try installation while an invite tab remains open. Check browser requests for unexpected parameters and analytics using throwaway data.
 
-For updates, increase the extension package version and keep the root and extension versions aligned. Rebuild, validate and [upload a new package](https://developer.chrome.com/docs/webstore/update) to the same item. Verify on two installed copies after Chrome has a chance to become idle. Chrome controls [update timing](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle). Unpacked builds have no Store update path. A rollback uses another higher version built from the last good code. Keep older clients compatible during rollout.
+For updates, [release a higher version](#release-a-version), verify the download and [upload that package](https://developer.chrome.com/docs/webstore/update) to the same item. Verify on two installed copies after Chrome has a chance to become idle. Chrome controls [update timing](https://developer.chrome.com/docs/extensions/develop/concepts/extensions-update-lifecycle). Unpacked builds have no Store update path. A rollback uses another higher version built from the last good code. Keep older clients compatible during rollout.
 
 ### Optional room expiry check
 

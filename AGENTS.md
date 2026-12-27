@@ -2,6 +2,10 @@
 
 Start with the [README](README.md), then open the relevant row in [verification](docs/verification.md). Work in this sibling workspace. Other repositories, personal profiles and live credentials are unnecessary for development.
 
+## Start on trunk
+
+Use a short-lived branch from `main` and follow [the contribution guide](CONTRIBUTING.md). Keep PR titles useful as release notes. Let [Prepare release](.github/workflows/prepare-release.yml) change the extension version and `CHANGELOG.md`. Production builds and public GitHub releases come from verified `main`. Keep Chrome Web Store changes separate.
+
 ## Reproduce before editing
 
 - Use the package manager and Node versions pinned in `package.json` and `.node-version`. Use `pnpm bootstrap` for a clean checkout and `pnpm doctor` for an existing one.

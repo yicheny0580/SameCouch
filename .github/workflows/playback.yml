@@ -1,0 +1,47 @@
+name: Extended playback
+on:
+  workflow_dispatch:
+    inputs:
+      live:
+        description: Also exercise public sites from GitHub without site accounts
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playback-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PLAYWRIGHT_BROWSERS_PATH: /opt/samecouch-browsers
+  CI: 'true'
+  WRANGLER_SEND_METRICS: 'false'
+  WRANGLER_HIDE_BANNER: 'true'
+
+jobs:
+  scenario:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(inputs.live && '["group","soak","live"]' || '["group","soak"]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: 'true'
+      - uses: ./.github/actions/browser
+      - name: Check all 28 pairs in a full room
+        if: matrix.suite == 'group'
+        run: pnpm test:group
+      - name: Play two complete episodes with panels closed
+        if: matrix.suite == 'soak'
+        run: pnpm test:soak
+      - name: Test public players with temporary profiles and a local room
+        if: matrix.suite == 'live'
+        run: pnpm smoke:live

@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { targets, versionOnly } from './ci-targets'
+import { deliveryTargets, requireMain, targets, versionOnly } from './ci-targets'
+
+it('requires a current deployment for release-only retries and never silently deploys', () => {
+  const retry = { GITHUB_EVENT_NAME: 'workflow_dispatch' }
+  for (const files of [undefined, ['apps/worker/src/index.ts'], ['apps/web/index.html']]) {
+    expect(() => deliveryTargets(retry, () => files)).toThrow(/Pending Cloudflare/)
+  }
+  expect(deliveryTargets(retry, () => ['CHANGELOG.md'])).toEqual({ worker: false, pages: false })
+  expect(deliveryTargets({ ...retry, FORCE_DEPLOY: 'true' }, () => [])).toEqual({
+    worker: true,
+    pages: true,
+  })
+  expect(deliveryTargets({ GITHUB_EVENT_NAME: 'push' }, () => ['apps/web/index.html'])).toEqual({
+    worker: false,
+    pages: true,
+  })
+})
 
 describe('Cloudflare production targets', () => {
   it('distinguishes a Store version bump from changes to the build toolchain', () => {
@@ -18,6 +34,9 @@ describe('Cloudflare production targets', () => {
     '.node-version',
     'pnpm-workspace.yaml',
     'scripts/deploy.ts',
+    'scripts/bundle.ts',
+    'scripts/delivery.ts',
+    'LICENSE',
     'scripts/release-config.ts',
   ])('keeps both builds current for %s', (file) => {
     expect(targets([file])).toEqual({ worker: true, pages: true })
@@ -47,4 +66,13 @@ describe('Cloudflare production targets', () => {
     ]
     for (const input of [paths, []]) expect(targets(input)).toEqual({ worker: false, pages: false })
   })
+})
+
+it('rechecks the remote trunk before a deployment or release write', () => {
+  const env = { GITHUB_REF: 'refs/heads/main', GITHUB_SHA: 'a'.repeat(40) }
+  requireMain(env, () => env.GITHUB_SHA)
+  expect(() => requireMain(env, () => 'b'.repeat(40))).toThrow(/advanced/)
+  expect(() =>
+    requireMain({ ...env, GITHUB_REF: 'refs/heads/test' }, () => env.GITHUB_SHA),
+  ).toThrow()
 })

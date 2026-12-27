@@ -2,7 +2,7 @@
 
 A Chromium extension that synchronizes existing video players for two to eight friends. Each person needs their own playable copy. Playback, per-viewer alignment, chat and reactions live in the side panel. Rooms run through an encrypted Cloudflare relay.
 
-[GitHub Actions](.github/workflows/quality.yml) checks pull requests and `main`. Verified changes to the relay or invitation site deploy to Cloudflare. [Release instructions](docs/release.md#github-actions) cover manual delivery and the separate Chrome Web Store submission.
+[Download the latest ZIP](https://github.com/yicheny0580/SameCouch/releases/latest) · [Install and verify](docs/release.md#install-the-github-release) · [Changelog](https://github.com/yicheny0580/SameCouch/blob/main/CHANGELOG.md) · [Builds](https://github.com/yicheny0580/SameCouch/actions/workflows/quality.yml)
 
 The hosted service is a **private beta**. Every participant needs an approved email as well as an invitation to join someone else’s room. [Manage beta access](docs/access.md) through GitHub’s production environment.
 
@@ -31,7 +31,7 @@ For one existing development profile, run `pnpm dev`. In `chrome://extensions`, 
 | Player lab           | [localhost on 4100](http://localhost:4100/basic)         |
 | Embedded player      | [127.0.0.1 on 4101](http://127.0.0.1:4101/iframe-player) |
 
-The local build grants access to the lab and points at localhost. It works across two profiles **on the same machine**. Approved testers on separate computers can use the unlisted release once approved. Its production relay and invitation site are live. See [release and installation](docs/release.md).
+The local build grants access to the lab and points at localhost. It works across two profiles **on the same machine**. Approved testers on separate computers can use the [production ZIP](docs/release.md#install-the-github-release). The unlisted Chrome Web Store item has a separate review and update process.
 
 ## Using the controls
 
@@ -60,10 +60,11 @@ The local build grants access to the lab and points at localhost. It works acros
 | `pnpm smoke:live`     | Opt-in tests on three video sites and Google's ad insertion demo in two fresh profiles. See [live results](docs/live-sites.md).                                                                    |
 | `pnpm smoke:deployed` | Opt-in check of the Store ZIP and deployed services with two fresh Chromium profiles and the public W3C sample. See [release checks](docs/release.md#3-reserve-the-extension-id-and-deploy-pages). |
 
-Run `pnpm format` to apply formatting. `SAMECOUCH_IDLE_TEST=1 pnpm verify` includes the slower idle relay test. For two 204-second episodes at normal speed with both panels closed, use `SAMECOUCH_SOAK_TEST=1 pnpm test:e2e soak.spec.ts`. Playwright requires the full Chromium binary. On Linux use `pnpm exec playwright install --with-deps chromium` for browser system libraries.
+Run `pnpm format` to apply formatting. `SAMECOUCH_IDLE_TEST=1 pnpm verify` includes the slower idle relay test. For two 204-second episodes at normal speed with both panels closed, use `pnpm test:soak`. Playwright requires the full Chromium binary. On Linux use `pnpm exec playwright install --with-deps chromium` for browser system libraries.
 
 ## Reference
 
+- [Contributing on main](CONTRIBUTING.md)
 - [Agent workflow](AGENTS.md)
 - [Architecture and failure handling](docs/architecture.md)
 - [Original requirements and verification](docs/verification.md)
@@ -74,3 +75,7 @@ Run `pnpm format` to apply formatting. `SAMECOUCH_IDLE_TEST=1 pnpm verify` inclu
 - [Privacy notice](apps/web/privacy.html)
 
 The v1 boundary excludes capture and screen sharing, persistent accounts and history, shared playlists, DRM adapters, userscripts, other browsers and video overlays beyond a required playback or unmute prompt.
+
+## License
+
+SameCouch is source-available under the [MIT + No Capture License 1.1](LICENSE) (`LicenseRef-MITNC-1.1`). Its conduct restrictions apply to reuse and distribution. See the license for the exclusions and notice requirements.

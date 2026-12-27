@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 import { listingId, releaseConfig } from './release-config'
 
 interface DeploymentPlan {
-  build: string[]
+  build?: string[]
   pages?: ReturnType<typeof releaseConfig>
   upload?: string[]
 }
@@ -12,10 +12,17 @@ interface DeploymentPlan {
 export function deploymentPlan(args: string[], env: NodeJS.ProcessEnv): DeploymentPlan {
   const [target, flag] = args
   const dry = flag === '--dry-run'
-  if ((target !== 'worker' && target !== 'pages') || args.length !== (dry ? 2 : 1))
-    throw new Error('Usage: pnpm run deploy <worker|pages> [--dry-run]')
+  const staged = flag === '--from-ci'
+  if ((target !== 'worker' && target !== 'pages') || args.length !== (dry || staged ? 2 : 1))
+    throw new Error('Usage: pnpm run deploy <worker|pages> [--dry-run|--from-ci]')
+  if (staged && env.SAMECOUCH_BUILD !== 'store')
+    throw new Error('Only production bundles can deploy.')
   const wrangler = ['--filter', '@samecouch/worker', 'exec', 'wrangler']
   if (target === 'worker') {
+    if (staged) {
+      const entry = resolve(releaseConfig(env).out!, 'worker/index.js')
+      return { upload: [...wrangler, 'deploy', entry, '--config', 'wrangler.jsonc', '--no-bundle'] }
+    }
     // The workers.dev hostname may be unknown before first deployment.
     return {
       build: [...wrangler, 'deploy', '--dry-run', '--outdir', 'dist'],
@@ -33,7 +40,7 @@ export function deploymentPlan(args: string[], env: NodeJS.ProcessEnv): Deployme
   listingId(env)
   const assets = resolve(pages.out, 'pages')
   return {
-    build: ['--filter', '@samecouch/web', 'build'],
+    build: staged ? undefined : ['--filter', '@samecouch/web', 'build'],
     pages,
     // Wrangler 4.177 can redirect a new Pages target to Workers in an agent
     // terminal. Select Pages explicitly and isolate the relay configuration.

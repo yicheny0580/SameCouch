@@ -15,6 +15,11 @@ export default defineConfig({
     {
       name: 'cloudflare-pages-rules',
       generateBundle() {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'LICENSE.txt',
+          source: readFileSync(resolve(root, 'LICENSE')),
+        })
         for (const fileName of ['_headers', '_redirects']) {
           this.emitFile({
             type: 'asset',

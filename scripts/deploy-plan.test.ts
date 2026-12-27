@@ -20,6 +20,18 @@ describe('deployment plan', () => {
     expect(pages.pages?.production).toBe(true)
     expect(pages.upload).toBeUndefined()
   })
+  it('promotes verified artifacts without invoking a second build', () => {
+    const relay = deploymentPlan(['worker', '--from-ci'], env)
+    expect(relay.build).toBeUndefined()
+    expect(relay.upload).toContain('--no-bundle')
+    expect(relay.upload).toContain(resolve('artifacts/store/worker/index.js'))
+    const staticFiles = deploymentPlan(['pages', '--from-ci'], env)
+    expect(staticFiles.build).toBeUndefined()
+    expect(staticFiles.upload).toContain(resolve('artifacts/store/pages'))
+    expect(() => deploymentPlan(['worker', '--from-ci'], {})).toThrow()
+    expect(() => deploymentPlan(['worker', '--from-ci', '--dry-run'], env)).toThrow()
+  })
+
   it('uses the relay configuration only for the Worker', () => {
     const plan = deploymentPlan(['worker'], {})
     expect(plan.build).toContain('--dry-run')

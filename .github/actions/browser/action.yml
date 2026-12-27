@@ -1,0 +1,37 @@
+name: Playback lab
+description: Prepare sandboxed Chrome for Testing and generate deterministic media on Ubuntu
+runs:
+  using: composite
+  steps:
+    - name: Install Playwright Chromium in a fixed, root-owned location
+      shell: bash
+      run: |
+        sudo install -d -o "$USER" -m 0755 "$PLAYWRIGHT_BROWSERS_PATH"
+        pnpm exec playwright install --with-deps chromium
+        sudo chown -R root:root "$PLAYWRIGHT_BROWSERS_PATH"
+        sudo chmod -R go-w "$PLAYWRIGHT_BROWSERS_PATH"
+    # Ubuntu 24.04 restricts user namespaces. Allow only this job's exact
+    # Chrome for Testing executable, keeping Chromium's sandbox enabled.
+    - name: Allow Chromium to start its sandbox on Ubuntu
+      shell: bash
+      run: |
+        policy=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+        if [[ -r "$policy" && "$(cat "$policy")" == 1 ]]; then
+          chrome=$(realpath "$(node -p "require('@playwright/test').chromium.executablePath()")")
+          [[ "$chrome" =~ ^/opt/samecouch-browsers/chromium-[0-9]+/chrome-linux64/chrome$ ]]
+          [[ -x "$chrome" && ! -w "$chrome" ]]
+          sudo apparmor_parser --replace <<PROFILE
+        abi <abi/4.0>,
+        include <tunables/global>
+        profile samecouch-chromium "$chrome" flags=(unconfined) {
+          userns,
+        }
+        PROFILE
+        fi
+    - name: Generate the playback lab
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y ffmpeg
+        pnpm doctor
+        pnpm media

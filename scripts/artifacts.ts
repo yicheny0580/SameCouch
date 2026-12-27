@@ -1,24 +1,13 @@
 import { strict as assert } from 'node:assert'
 import { createHash } from 'node:crypto'
-import { readFile, readdir, stat } from 'node:fs/promises'
-import { resolve, relative, sep } from 'node:path'
+import { readFile, stat } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { filesAt } from './bundle'
 import { unzipSync } from 'fflate'
 import { root, releaseConfig } from './release-config'
 import pkg from '../apps/extension/package.json'
 import workspace from '../package.json'
 
-async function filesAt(folder: string) {
-  const result = new Map<string, Uint8Array>()
-  for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
-    assert(!entry.isSymbolicLink(), 'Builds must not contain symlinks')
-    if (entry.isDirectory()) continue
-    const path = resolve(entry.parentPath, entry.name)
-    const key = relative(folder, path).split(sep).join('/')
-    assert(!key.startsWith('.') && !key.includes('/.') && entry.isFile(), 'Unexpected file ' + key)
-    result.set(key, await readFile(path))
-  }
-  return new Map([...result].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-}
 type Assets = Awaited<ReturnType<typeof filesAt>>
 
 export function compareArchive(archive: Uint8Array, files: Assets) {
@@ -35,11 +24,19 @@ export async function validateStoreArchive(
 ) {
   if (!config.out || !config.listing) throw new Error('A release and listing ID are required.')
   const files = await validateExtension(config)
-  const name = 'SameCouch-' + pkg.version + '.zip'
-  const archive = await readFile(resolve(config.out, name))
-  const expected = await readFile(resolve(config.out, name + '.sha256'), 'utf8')
+  await validateArchive(config.out, 'SameCouch-' + pkg.version + '.zip', files, submittedDigest)
+}
+
+export async function validateArchive(
+  out: string,
+  name: string,
+  files: Assets,
+  submittedDigest?: string,
+) {
+  const archive = await readFile(resolve(out, name))
+  const expected = await readFile(resolve(out, name + '.sha256'), 'utf8')
   const actual = createHash('sha256').update(archive).digest('hex')
-  assert.equal(expected.trim(), actual + '  ' + name, 'Store ZIP checksum differs')
+  assert.equal(expected.trim(), actual + '  ' + name, 'ZIP checksum differs')
   if (submittedDigest)
     assert.equal(actual, submittedDigest, 'ZIP differs from the recorded Store submission')
   compareArchive(archive, files)
@@ -127,6 +124,7 @@ export async function validateExtension(config = releaseConfig()) {
   page(files, 'sidepanel.html')
   page(files, 'offscreen.html')
   assert(source(files, 'NOTICE.txt').includes('lucide-react'))
+  assert.equal(source(files, 'LICENSE.txt'), await readFile(resolve(root, 'LICENSE'), 'utf8'))
   for (const name of ['background', 'engine', 'content', 'main', 'join'])
     source(files, name + '.js')
   for (const name of ['content.js', 'main.js', 'join.js']) {
@@ -159,6 +157,7 @@ export async function validatePages(config = releaseConfig()) {
   const files = await filesAt(
     config.out ? resolve(config.out, 'pages') : resolve(root, 'apps/web/dist'),
   )
+  assert.equal(source(files, 'LICENSE.txt'), await readFile(resolve(root, 'LICENSE'), 'utf8'))
   validatePageAssets(files, config)
   return files
 }

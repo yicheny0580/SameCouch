@@ -10,6 +10,9 @@ const sharedInputs = new Set([
   'tsconfig.base.json',
   'scripts/deploy.ts',
   'scripts/deploy-plan.ts',
+  'scripts/bundle.ts',
+  'scripts/delivery.ts',
+  'LICENSE',
   'scripts/commands.ts',
   'scripts/release-config.ts',
 ])
@@ -48,6 +51,11 @@ function github(query: string, jq: string) {
   return execFileSync('gh', ['api', path, '--jq', jq], { encoding: 'utf8' }).trim()
 }
 
+export function requireMain(env = process.env, head = () => github('commits/main', '.sha')) {
+  if (env.GITHUB_REF !== 'refs/heads/main' || !env.GITHUB_SHA || env.GITHUB_SHA !== head())
+    throw new Error('Main advanced. Refusing to publish an outdated revision.')
+}
+
 function changes() {
   const head = process.env.GITHUB_SHA
   if (
@@ -58,7 +66,6 @@ function changes() {
     console.log('Skipping production. This commit is no longer the tip of main.')
     return []
   }
-  if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch') return undefined
   const latest = github('deployments?environment=production&per_page=1', '.[] | [.id, .sha] | @tsv')
   if (!latest) return undefined
   const [id, sha] = latest.split('\t')
@@ -84,10 +91,22 @@ function changes() {
   return files
 }
 
-if (import.meta.main) {
+export function deliveryTargets(env = process.env, pending = changes) {
+  if (env.GITHUB_EVENT_NAME !== 'workflow_dispatch') return targets(pending())
+  if (env.FORCE_DEPLOY === 'true') return targets()
+  // A release-only retry may verify the running application. It cannot
+  // authorize a deployment or claim a stale deployment is current.
+  const plan = targets(pending())
+  if (plan.worker || plan.pages)
+    throw new Error('Pending Cloudflare changes. Retry with deploy enabled before publishing.')
+  return plan
+}
+
+if (import.meta.main && process.argv[2] === '--require-main') requireMain()
+else if (import.meta.main) {
   const output = process.env.GITHUB_OUTPUT
   if (!output) throw new Error('This command is for GitHub Actions.')
-  const { worker, pages } = targets(changes())
+  const { worker, pages } = deliveryTargets()
   console.log({ worker, pages })
   appendFileSync(output, 'worker=' + worker + '\npages=' + pages + '\n')
 }

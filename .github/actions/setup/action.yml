@@ -1,0 +1,25 @@
+name: SameCouch toolchain
+description: Install the pinned Node and pnpm toolchain with a frozen workspace
+inputs:
+  node:
+    description: Alternate supported version for the compatibility job
+    required: false
+    default: ''
+  cache:
+    description: Enable pnpm caching on unprivileged checks only
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        run_install: false
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ inputs.node }}
+        node-version-file: ${{ inputs.node == '' && '.node-version' || '' }}
+        package-manager-cache: false
+        cache: ${{ inputs.cache == 'true' && 'pnpm' || '' }}
+    - shell: bash
+      run: pnpm install --frozen-lockfile

@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       deploy:
@@ -10,132 +11,230 @@ on:
         required: false
         type: boolean
         default: false
+      release_version:
+        description: Retry publishing the current version, e.g. 0.1.4 (blank skips release)
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: quality-${{ github.workflow }}-${{ github.ref }}
+  group: quality-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CI: 'true'
   WRANGLER_SEND_METRICS: 'false'
+  WRANGLER_HIDE_BANNER: 'true'
   SAMECOUCH_IDLE_TEST: '1'
 
 jobs:
-  verify:
+  checks:
+    name: Checks (${{ matrix.node || 'pinned Node' }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    permissions:
-      contents: read
-      deployments: read
-    outputs:
-      worker: ${{ steps.targets.outputs.worker }}
-      pages: ${{ steps.targets.outputs.pages }}
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: /opt/samecouch-browsers
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['', '24.15.0']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          node: ${{ matrix.node }}
+          cache: 'true'
       - name: Lint GitHub Actions workflows
-        shell: bash
+        if: matrix.node == ''
         run: |
           archive="$RUNNER_TEMP/actionlint.tar.gz"
           curl -fsSL --retry 3 -o "$archive" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          run_install: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Install Playwright Chromium in a fixed, root-owned location
-        shell: bash
-        run: |
-          sudo install -d -o "$USER" -m 0755 "$PLAYWRIGHT_BROWSERS_PATH"
-          pnpm exec playwright install --with-deps chromium
-          sudo chown -R root:root "$PLAYWRIGHT_BROWSERS_PATH"
-          sudo chmod -R go-w "$PLAYWRIGHT_BROWSERS_PATH"
-      # Ubuntu 24.04 restricts user namespaces. Allow only this job's exact
-      # Chrome for Testing executable, keeping Chromium's sandbox enabled.
-      - name: Allow Chromium to start its sandbox on Ubuntu
-        shell: bash
-        run: |
-          policy=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
-          if [[ -r "$policy" && "$(cat "$policy")" == 1 ]]; then
-            chrome=$(realpath "$(node -p "require('@playwright/test').chromium.executablePath()")")
-            [[ "$chrome" =~ ^/opt/samecouch-browsers/chromium-[0-9]+/chrome-linux64/chrome$ ]]
-            [[ -x "$chrome" && ! -w "$chrome" ]]
-            sudo apparmor_parser --replace <<PROFILE
-          abi <abi/4.0>,
-          include <tunables/global>
-          profile samecouch-chromium "$chrome" flags=(unconfined) {
-            userns,
-          }
-          PROFILE
-          fi
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: pnpm media
-      - run: pnpm verify
-      - run: pnpm audit:deps
-      - name: Compare main with the last production deployment
-        id: targets
-        if: vars.SAMECOUCH_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/ci-targets.ts
-      - name: Save coverage without room data or browser profiles
+      - name: Static checks and workspace boundaries
+        if: matrix.node == ''
+        run: pnpm static
+      - name: Unit, integration and coverage gates
+        run: pnpm test:coverage
+      - name: Audit pinned dependencies
+        if: matrix.node == ''
+        run: pnpm audit:deps
+      - name: Save coverage only
+        if: always() && matrix.node == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
         with:
-          name: coverage
+          name: coverage-${{ github.run_attempt }}
           path: coverage/
           if-no-files-found: ignore
           retention-days: 7
 
+  browser:
+    name: Chromium and preview packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /opt/samecouch-browsers
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.stage.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: 'true'
+      - uses: ./.github/actions/browser
+      - name: Build and validate all four applications
+        run: pnpm build && pnpm check:artifacts && pnpm package:preview
+      - name: Exercise the compiled Worker in workerd
+        run: pnpm test:worker-bundle
+      - name: Run sandboxed Chromium scenarios
+        run: pnpm e2e
+      - name: Verify ZIP, Pages and Worker files
+        id: stage
+        run: pnpm exec tsx scripts/delivery.ts preview
+      - name: Save preview with reserved extension and Pages origins
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-${{ steps.stage.outputs.version }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/bundles/preview/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Keep a single, stable required check even as the matrix changes.
+  verify:
+    needs: [checks, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      deployments: read
+    outputs:
+      worker: ${{ steps.targets.outputs.worker }}
+      pages: ${{ steps.targets.outputs.pages }}
+      release: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Require every test and build job
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: test "$CHECKS" = success && test "$BROWSER" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - name: Verify version changes and release notes
+        id: version
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          REQUESTED_VERSION: ${{ inputs.release_version }}
+        run: pnpm exec tsx scripts/release-plan.ts
+      - name: Compare main with the last production deployment
+        id: targets
+        if: vars.SAMECOUCH_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.deploy || inputs.release_version != '')))
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_DEPLOY: ${{ inputs.deploy }}
+        run: node scripts/ci-targets.ts
+
+  package:
+    name: Build production artifacts
+    needs: [browser, verify]
+    if: >-
+      vars.SAMECOUCH_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Read the public origins without recording a successful deployment.
+    environment:
+      name: production
+      deployment: false
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.stage.outputs.digest }}
+      version: ${{ steps.stage.outputs.version }}
+    env:
+      SAMECOUCH_JOIN_ORIGIN: ${{ vars.SAMECOUCH_JOIN_ORIGIN }}
+      SAMECOUCH_RELAY_ORIGIN: ${{ vars.SAMECOUCH_RELAY_ORIGIN }}
+      SAMECOUCH_EXTENSION_ID: ${{ vars.SAMECOUCH_EXTENSION_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.browser.outputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: artifacts/bundles/preview
+      - name: Build extension and invitation site with production origins
+        run: pnpm package:store
+      - name: Verify and stage the exact files for downstream jobs
+        id: stage
+        env:
+          PREVIEW_DIGEST: ${{ needs.browser.outputs.digest }}
+          RELEASE_VERSION: ${{ needs.verify.outputs.release }}
+        run: pnpm exec tsx scripts/delivery.ts store
+      - name: Confirm the live service before an extension-only release
+        if: needs.verify.outputs.release != '' && needs.verify.outputs.worker != 'true' && needs.verify.outputs.pages != 'true'
+        env:
+          SAMECOUCH_ACCESS_ORIGIN: ${{ vars.SAMECOUCH_ACCESS_ORIGIN }}
+        run: pnpm exec tsx scripts/check-deployment.ts
+      - name: Save only the verified delivery directory
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: production-${{ steps.stage.outputs.version }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: artifacts/bundles/store/
+          if-no-files-found: error
+          retention-days: 30
+
   cloudflare:
     name: Deploy Cloudflare
-    needs: verify
+    needs: [verify, package]
     if: >-
-      vars.SAMECOUCH_DEPLOY_ENABLED == 'true' &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy)) &&
       (needs.verify.outputs.worker == 'true' || needs.verify.outputs.pages == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    environment:
+      name: production
+      url: ${{ vars.SAMECOUCH_JOIN_ORIGIN }}
     env:
+      BUNDLE_DIGEST: ${{ needs.package.outputs.digest }}
       SAMECOUCH_JOIN_ORIGIN: ${{ vars.SAMECOUCH_JOIN_ORIGIN }}
       SAMECOUCH_RELAY_ORIGIN: ${{ vars.SAMECOUCH_RELAY_ORIGIN }}
       SAMECOUCH_ACCESS_ORIGIN: ${{ vars.SAMECOUCH_ACCESS_ORIGIN }}
       SAMECOUCH_EXTENSION_ID: ${{ vars.SAMECOUCH_EXTENSION_ID }}
       SAMECOUCH_PAGES_PROJECT: ${{ vars.SAMECOUCH_PAGES_PROJECT }}
       SAMECOUCH_PAGES_BRANCH: ${{ vars.SAMECOUCH_PAGES_BRANCH }}
-    environment:
-      name: production
-      url: ${{ vars.SAMECOUCH_JOIN_ORIGIN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          run_install: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - run: pnpm install --frozen-lockfile
-      - name: Validate production settings and build Pages
+          artifact-ids: ${{ needs.package.outputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: artifacts/store
+      - name: Reject superseded releases and validate both targets
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           test "$SAMECOUCH_PAGES_BRANCH" = main
-          pnpm run deploy pages --dry-run
+          node scripts/ci-targets.ts --require-main
+          pnpm exec tsx scripts/check-delivery.ts
       - name: Confirm the Access application and policy before changing production
         if: needs.verify.outputs.worker == 'true'
         env:
@@ -145,16 +244,14 @@ jobs:
           SAMECOUCH_ACCESS_AUD: ${{ secrets.SAMECOUCH_ACCESS_AUD }}
           SAMECOUCH_ALLOWED_EMAILS: ${{ secrets.SAMECOUCH_ALLOWED_EMAILS }}
         run: node scripts/sync-access.ts --check
-      - name: Deploy the room relay
+      - name: Upload the verified Worker without rebundling
         if: needs.verify.outputs.worker == 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           SAMECOUCH_ACCESS_AUD: ${{ secrets.SAMECOUCH_ACCESS_AUD }}
           SAMECOUCH_ALLOWED_EMAILS: ${{ secrets.SAMECOUCH_ALLOWED_EMAILS }}
-        run: pnpm run deploy worker
-      # The relay checks the new list first, including previously issued cookies.
-      # A failed policy update leaves new members waiting and removed members blocked.
+        run: pnpm run deploy worker --from-ci
       - name: Reconcile the private beta policy
         if: needs.verify.outputs.worker == 'true'
         env:
@@ -163,11 +260,95 @@ jobs:
           SAMECOUCH_ACCESS_POLICY_ID: ${{ secrets.SAMECOUCH_ACCESS_POLICY_ID }}
           SAMECOUCH_ALLOWED_EMAILS: ${{ secrets.SAMECOUCH_ALLOWED_EMAILS }}
         run: node scripts/sync-access.ts
-      - name: Deploy the invitation and privacy pages
+      - name: Upload the verified invitation and privacy pages
         if: needs.verify.outputs.pages == 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: pnpm run deploy pages
-      - name: Verify the live relay, invitations and privacy page
+        run: pnpm run deploy pages --from-ci
+      - name: Verify the live relay, access policy and all Pages responses
         run: pnpm exec tsx scripts/check-deployment.ts
+
+  publish:
+    name: Publish GitHub Release
+    needs: [verify, package, cloudflare]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.verify.result == 'success' && needs.package.result == 'success' &&
+      needs.verify.outputs.release != '' &&
+      (needs.cloudflare.result == 'success' ||
+        (needs.cloudflare.result == 'skipped' && needs.verify.outputs.worker != 'true' && needs.verify.outputs.pages != 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    environment:
+      name: release
+      deployment: false
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      RELEASE_VERSION: ${{ needs.verify.outputs.release }}
+      BUNDLE_DIGEST: ${{ needs.package.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: artifacts/store
+      - name: Verify source revision and every digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/ci-targets.ts --require-main
+          node scripts/publish.ts --verify
+      - name: Attest extension build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          create-storage-record: false
+          subject-path: artifacts/store/SameCouch-${{ needs.verify.outputs.release }}.zip
+      - name: Publish after checking GitHub's uploaded release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/publish.ts --publish
+
+  download:
+    name: Verify the public download
+    needs: [verify, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      VERSION: ${{ needs.verify.outputs.release }}
+    steps:
+      - name: Download as a signed-out visitor and verify ZIP contents
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          archive="SameCouch-$VERSION.zip"
+          for name in "$archive" "$archive.sha256" LICENSE; do
+            curl --proto '=https' --fail --silent --show-error --location --retry 4 --retry-all-errors \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v$VERSION/$name" -o "$name"
+          done
+          sha256sum "$archive" | cmp - "$archive.sha256"
+          unzip -tq "$archive"
+          unzip -p "$archive" LICENSE.txt | cmp - LICENSE
+          unzip -p "$archive" manifest.json | jq -e --arg version "$VERSION" '.version == $version and .manifest_version == 3'
+      - name: Require a hosted build of this exact main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh attestation verify "SameCouch-$VERSION.zip" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/quality.yml" \
+            --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners

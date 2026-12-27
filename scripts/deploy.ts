@@ -1,4 +1,7 @@
 import { workerBinding, withBinding } from './access'
+import pkg from '../package.json'
+import { verifyBundle } from './bundle'
+import { releaseConfig } from './release-config'
 import { validatePages } from './artifacts'
 import { pnpm } from './commands'
 import { deploymentPlan } from './deploy-plan'
@@ -13,7 +16,15 @@ delete env.SAMECOUCH_POLICY_TOKEN
 const buildEnv: NodeJS.ProcessEnv = { ...env }
 delete buildEnv.CLOUDFLARE_API_TOKEN
 delete buildEnv.CLOUDFLARE_ACCOUNT_ID
-await pnpm(plan.build, buildEnv)
+if (plan.build) await pnpm(plan.build, buildEnv)
+else
+  await verifyBundle(
+    releaseConfig(env).out!,
+    'store',
+    pkg.version,
+    env.GITHUB_SHA ?? '',
+    env.BUNDLE_DIGEST ?? '',
+  )
 if (plan.pages) await validatePages(plan.pages)
 const upload = plan.upload
 if (!upload) console.log('Dry run complete. Nothing uploaded.')

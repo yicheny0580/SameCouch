@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { build } from 'esbuild'
 import { Miniflare } from 'miniflare'
@@ -16,14 +17,20 @@ const headers = {
   'Cf-Access-Jwt-Assertion': 'fixture.' + btoa(JSON.stringify({ exp })) + '.fixture',
   'Cf-Access-Authenticated-User-Email': member,
 }
-const bundle = await build({
-  entryPoints: [resolve(import.meta.dirname, '../src/index.ts')],
-  bundle: true,
-  write: false,
-  format: 'esm',
-  target: 'es2023',
-  external: ['cloudflare:workers'],
-})
+// CI also runs these cases against the exact Wrangler output that it deploys.
+const bundle =
+  process.env.SAMECOUCH_TEST_WORKER_DIST === '1'
+    ? await readFile(resolve(import.meta.dirname, '../dist/index.js'), 'utf8')
+    : (
+        await build({
+          entryPoints: [resolve(import.meta.dirname, '../src/index.ts')],
+          bundle: true,
+          write: false,
+          format: 'esm',
+          target: 'es2023',
+          external: ['cloudflare:workers'],
+        })
+      ).outputFiles[0]!.text
 let runtime: Miniflare | undefined
 afterEach(async () => {
   await runtime?.dispose()
@@ -49,7 +56,7 @@ function hosted(email: string) {
           compatibilityDate: '2026-04-08',
           manifest: {
             mainModule: 'index.js',
-            modules: { 'index.js': { type: 'esm', contents: bundle.outputFiles[0]!.text } },
+            modules: { 'index.js': { type: 'esm', contents: bundle } },
           },
           env: {
             SAMECOUCH_ACCESS: { type: 'text', value: binding },
