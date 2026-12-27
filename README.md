@@ -2,6 +2,8 @@
 
 A Chromium extension that synchronizes existing video players for two to eight friends. Each person needs their own playable copy. Playback, per-viewer alignment, chat and reactions live in the side panel. Rooms run through an encrypted Cloudflare relay.
 
+[GitHub Actions](.github/workflows/quality.yml) checks pull requests and `main`. Verified changes to the relay or invitation site deploy to Cloudflare. [Release instructions](docs/release.md#github-actions) cover manual delivery and the separate Chrome Web Store submission.
+
 ## Try it locally
 
 Use Node from `.node-version`, pnpm 11.3.0 and ffmpeg with libx264 and AAC. Node 24.15+ on the 24 line is also supported by the workspace. No account, domain, secrets or published extension are needed.

@@ -1,26 +1,44 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
+
+const sharedInputs = new Set([
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  '.node-version',
+  'tsconfig.base.json',
+])
+
+function buildInputs(text: string) {
+  const manifest = JSON.parse(text) as Record<string, unknown>
+  delete manifest.version
+  return manifest
+}
+
+export function versionOnly(before: string, after: string) {
+  return isDeepStrictEqual(buildInputs(before), buildInputs(after))
+}
 
 // Compare with what actually reached production, since a failed or superseded
 // run can leave changes from more than one push waiting to be deployed.
 export function targets(files?: string[]) {
-  const shared =
-    !files ||
-    files.some((file) =>
-      /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.node-version|tsconfig\.base\.json)$/.test(
-        file,
-      ),
-    )
-  const worker =
-    shared ||
-    files.some((file) =>
-      /^(?:apps\/worker\/(?:src\/|wrangler\.jsonc$|package\.json$|tsconfig\.json$)|packages\/protocol\/(?:src\/|package\.json$))/.test(
-        file,
-      ),
-    )
-  const pages =
-    shared ||
-    files.some((file) => /^(?:apps\/web\/|artwork\/|scripts\/release-config\.ts$)/.test(file))
+  if (!files || files.some((file) => sharedInputs.has(file))) return { worker: true, pages: true }
+  const worker = files.some(
+    (file) =>
+      file.startsWith('apps/worker/src/') ||
+      file.startsWith('packages/protocol/src/') ||
+      file === 'apps/worker/wrangler.jsonc' ||
+      file === 'apps/worker/package.json' ||
+      file === 'apps/worker/tsconfig.json' ||
+      file === 'packages/protocol/package.json',
+  )
+  const pages = files.some(
+    (file) =>
+      file.startsWith('apps/web/') ||
+      file.startsWith('artwork/') ||
+      file === 'scripts/release-config.ts',
+  )
   return { worker, pages }
 }
 
@@ -54,7 +72,15 @@ function changes() {
       encoding: 'utf8',
     },
   )
-  return paths.split('\0').filter(Boolean)
+  const files = paths.split('\0').filter(Boolean)
+  if (files.includes('package.json')) {
+    // The root and extension version always move together. A Chrome-only
+    // version bump has no effect on Pages or the running room relay.
+    const manifest = (rev: string) =>
+      execFileSync('git', ['show', rev + ':package.json'], { encoding: 'utf8' })
+    if (versionOnly(manifest(sha), manifest(head))) return files.filter((f) => f !== 'package.json')
+  }
+  return files
 }
 
 if (import.meta.main) {

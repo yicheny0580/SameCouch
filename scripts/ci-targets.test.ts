@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { targets } from './ci-targets'
+import { targets, versionOnly } from './ci-targets'
 
 describe('Cloudflare production targets', () => {
+  it('distinguishes a Store version bump from changes to the build toolchain', () => {
+    const pkg = (version: string, toolchain: string) =>
+      JSON.stringify({ version, packageManager: toolchain, scripts: { build: 'vite build' } })
+    const original = pkg('0.1.1', 'pnpm@11.3.0')
+    expect(versionOnly(original, pkg('0.1.2', 'pnpm@11.3.0'))).toBe(true)
+    expect(versionOnly(original, pkg('0.1.2', 'pnpm@11.4.0'))).toBe(false)
+  })
   it('deploys both services on initial setup, manual release or failed deployment recovery', () => {
     expect(targets()).toEqual({ worker: true, pages: true })
   })
