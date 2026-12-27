@@ -3,7 +3,7 @@
   "workspaces": {
     ".": {
       "entry": [
-        "scripts/{check-deployment,ci-targets,deploy,dev,docs,doctor,dual,package,validate}.ts",
+        "scripts/{check-deployment,ci-targets,deploy,dev,docs,doctor,dual,package,sync-access,validate}.ts",
         "e2e/{*.spec,*.live,*.group,*.config,deployed}.ts"
       ],
       "project": ["scripts/**/*.ts", "e2e/**/*.ts", "*.{ts,mjs}"],

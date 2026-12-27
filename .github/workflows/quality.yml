@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: Verify main and redeploy both Cloudflare services
+        description: Verify main, apply beta access and deploy both Cloudflare services
         required: false
         type: boolean
         default: false
@@ -87,7 +87,7 @@ jobs:
       - run: pnpm audit:deps
       - name: Compare main with the last production deployment
         id: targets
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
+        if: vars.SAMECOUCH_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy))
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/ci-targets.ts
@@ -104,6 +104,7 @@ jobs:
     name: Deploy Cloudflare
     needs: verify
     if: >-
+      vars.SAMECOUCH_DEPLOY_ENABLED == 'true' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy)) &&
       (needs.verify.outputs.worker == 'true' || needs.verify.outputs.pages == 'true')
@@ -139,7 +140,19 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SAMECOUCH_ACCESS_AUD: ${{ secrets.SAMECOUCH_ACCESS_AUD }}
+          SAMECOUCH_ALLOWED_EMAILS: ${{ secrets.SAMECOUCH_ALLOWED_EMAILS }}
         run: pnpm run deploy worker
+      # The relay checks the new list first, including previously issued cookies.
+      # A failed policy update leaves new members waiting and removed members blocked.
+      - name: Reconcile the private beta policy
+        if: needs.verify.outputs.worker == 'true'
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SAMECOUCH_POLICY_TOKEN: ${{ secrets.SAMECOUCH_POLICY_TOKEN }}
+          SAMECOUCH_ACCESS_POLICY_ID: ${{ secrets.SAMECOUCH_ACCESS_POLICY_ID }}
+          SAMECOUCH_ALLOWED_EMAILS: ${{ secrets.SAMECOUCH_ALLOWED_EMAILS }}
+        run: node scripts/sync-access.ts
       - name: Deploy the invitation and privacy pages
         if: needs.verify.outputs.pages == 'true'
         env:

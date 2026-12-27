@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, it, expect, vi } from 'vitest'
-const listing = 'b'.repeat(32)
+const signIn = 'https://relay.example.invalid/v1/sign-in'
 beforeEach(() => {
-  vi.stubGlobal('SAMECOUCH_LISTING', listing)
+  vi.stubGlobal('SAMECOUCH_SIGN_IN', signIn)
   document.body.innerHTML =
     '<h1>Room invitation</h1><button data-join hidden>Join</button><a data-install hidden>Install</a><p data-status></p><footer><span></span></footer>'
   history.replaceState(null, '', '/j/' + 'x'.repeat(43) + '#k=private')
@@ -14,11 +14,11 @@ afterEach(() => {
   history.replaceState(null, '', '/')
 })
 
-it('links only to the configured Store item without copying an invitation', async () => {
+it('links only to the configured sign-in page without copying an invitation', async () => {
   await import('./invite')
   const install = document.querySelector('a')!
   expect(install.hidden).toBe(false)
-  expect(install.href).toBe('https://chromewebstore.google.com/detail/' + listing)
+  expect(install.href).toBe(signIn)
   expect(document.body.innerHTML).not.toContain('private')
 })
 it('keeps the extension action when the content script executes first', async () => {
@@ -27,7 +27,7 @@ it('keeps the extension action when the content script executes first', async ()
   expect(document.querySelector('a')?.hidden).toBe(true)
 })
 it('gives a local setup hint when no Store listing is configured', async () => {
-  vi.stubGlobal('SAMECOUCH_LISTING', '')
+  vi.stubGlobal('SAMECOUCH_SIGN_IN', '')
   await import('./invite')
   expect(document.querySelector('a')?.hidden).toBe(true)
   expect(document.querySelector('p')?.textContent).toContain('local')

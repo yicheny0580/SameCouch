@@ -1,17 +1,19 @@
 import { strict as assert } from 'node:assert'
 import { resolve } from 'node:path'
+import { createInterface } from 'node:readline/promises'
+import { Writable } from 'node:stream'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { validateStoreArchive } from '../scripts/artifacts'
 import { checkDeployment } from '../scripts/check-deployment'
-import { listingId, releaseConfig } from '../scripts/release-config'
+import { releaseConfig } from '../scripts/release-config'
 import { triggerAction } from './chromium'
 import { nativePanel } from './native-panel'
 
 // Explicit post-deploy check. No personal profile, saved auth, traces or clipboard.
 const env = { ...process.env, SAMECOUCH_BUILD: 'store' }
 const config = releaseConfig(env)
-const listing = listingId(env)
+const signIn = config.relay.replace(/^wss:/, 'https:') + '/v1/sign-in'
 if (!config.out || process.env.DEBUG || process.env.PWDEBUG)
   throw new Error(
     'Check the store configuration and turn off debug logging before using an invite.',
@@ -19,6 +21,67 @@ if (!config.out || process.env.DEBUG || process.env.PWDEBUG)
 const extension = resolve(config.out, 'extension')
 const example = 'https://www.w3.org/2010/05/video/mediaevents.html'
 const timeout = 20_000
+
+// Keep email and PIN off the command line, disk, diagnostic logs and shell history.
+async function prompt(label: string) {
+  if (!process.stdin.isTTY)
+    throw new Error('Run the deployed smoke test in an interactive terminal.')
+  const sink = new Writable({
+    write(_chunk, _encoding, done) {
+      done()
+    },
+  })
+  const reader = createInterface({
+    input: process.stdin,
+    output: sink,
+    terminal: true,
+    historySize: 0,
+  })
+  try {
+    process.stdout.write(label + ' (hidden) ')
+    return (await reader.question('', { signal: AbortSignal.timeout(300_000) })).trim()
+  } finally {
+    reader.close()
+    process.stdout.write('\n')
+  }
+}
+
+async function signInProfile(profile: BrowserContext, role: string) {
+  const page = await profile.newPage()
+  try {
+    await page.goto(signIn)
+    const login = new URL(page.url())
+    if (
+      login.protocol !== 'https:' ||
+      !/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(login.host) ||
+      !login.pathname.startsWith('/cdn-cgi/access/login/' + new URL(signIn).hostname)
+    )
+      throw new Error()
+    const email = page.locator('input[name=email]')
+    await email.waitFor()
+    await email.fill(await prompt(role + ' approved email'))
+    await page.locator('button[form=totp-form]').click()
+    await page.waitForLoadState('domcontentloaded')
+    const code = page.locator('input[name=code], input[autocomplete=one-time-code]').first()
+    await code.waitFor()
+    if (new URL(page.url()).origin !== login.origin) throw new Error()
+    await code.fill(await prompt(role + ' one-time PIN'))
+    await code.press('Enter')
+    await page.waitForURL(signIn)
+    await expect(page.getByRole('heading', { name: 'Signed in to SameCouch' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Install for Chrome' })).toHaveAttribute(
+      'href',
+      'https://chromewebstore.google.com/detail/' + config.listing,
+    )
+    console.log(role + ' Access sign-in and install destination verified.')
+  } catch {
+    throw new Error(
+      role + ' sign-in failed. Check the approved email, Access page and one-time PIN.',
+    )
+  } finally {
+    await page.close()
+  }
+}
 
 async function cleanProfile() {
   const context = await chromium.launchPersistentContext('', {
@@ -96,10 +159,7 @@ async function enterFromInvite(guest: BrowserContext, link: string) {
   })
   await page.goto(link)
   const installLink = page.locator('[data-install]')
-  await expect(installLink).toHaveAttribute(
-    'href',
-    'https://chromewebstore.google.com/detail/' + listing,
-  )
+  await expect(installLink).toHaveAttribute('href', signIn)
   await expect(installLink).toBeVisible()
   const documentStart = await page.evaluate(() => performance.timeOrigin)
   const installed = await install(guest)
@@ -243,6 +303,8 @@ const host = await cleanProfile()
 try {
   const guest = await cleanProfile()
   try {
+    await signInProfile(host, 'Host')
+    await signInProfile(guest, 'Guest')
     await playback(host, guest)
   } finally {
     await guest.close()

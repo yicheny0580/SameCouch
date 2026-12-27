@@ -8,6 +8,10 @@ const sharedInputs = new Set([
   'pnpm-workspace.yaml',
   '.node-version',
   'tsconfig.base.json',
+  'scripts/deploy.ts',
+  'scripts/deploy-plan.ts',
+  'scripts/commands.ts',
+  'scripts/release-config.ts',
 ])
 
 function buildInputs(text: string) {
@@ -27,18 +31,15 @@ export function targets(files?: string[]) {
   const worker = files.some(
     (file) =>
       file.startsWith('apps/worker/src/') ||
+      file === 'scripts/access.ts' ||
+      file === 'scripts/sync-access.ts' ||
       file.startsWith('packages/protocol/src/') ||
       file === 'apps/worker/wrangler.jsonc' ||
       file === 'apps/worker/package.json' ||
       file === 'apps/worker/tsconfig.json' ||
       file === 'packages/protocol/package.json',
   )
-  const pages = files.some(
-    (file) =>
-      file.startsWith('apps/web/') ||
-      file.startsWith('artwork/') ||
-      file === 'scripts/release-config.ts',
-  )
+  const pages = files.some((file) => file.startsWith('apps/web/') || file.startsWith('artwork/'))
   return { worker, pages }
 }
 

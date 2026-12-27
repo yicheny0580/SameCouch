@@ -4,6 +4,8 @@ A Chromium extension that synchronizes existing video players for two to eight f
 
 [GitHub Actions](.github/workflows/quality.yml) checks pull requests and `main`. Verified changes to the relay or invitation site deploy to Cloudflare. [Release instructions](docs/release.md#github-actions) cover manual delivery and the separate Chrome Web Store submission.
 
+The hosted service is a **private beta**. Every participant needs an approved email as well as an invitation to join someone else’s room. [Manage beta access](docs/access.md) through GitHub’s production environment.
+
 ## Try it locally
 
 Use Node from `.node-version`, pnpm 11.3.0 and ffmpeg with libx264 and AAC. Node 24.15+ on the 24 line is also supported by the workspace. No account, domain, secrets or published extension are needed.
@@ -29,7 +31,7 @@ For one existing development profile, run `pnpm dev`. In `chrome://extensions`, 
 | Player lab           | [localhost on 4100](http://localhost:4100/basic)         |
 | Embedded player      | [127.0.0.1 on 4101](http://127.0.0.1:4101/iframe-player) |
 
-The local build grants access to the lab and points at localhost. It works across two profiles **on the same machine**. For friends on separate computers, use the unlisted release once approved. Its production relay and invitation site are live. See [release and installation](docs/release.md).
+The local build grants access to the lab and points at localhost. It works across two profiles **on the same machine**. Approved testers on separate computers can use the unlisted release once approved. Its production relay and invitation site are live. See [release and installation](docs/release.md).
 
 ## Using the controls
 

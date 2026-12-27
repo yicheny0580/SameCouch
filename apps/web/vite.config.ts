@@ -3,9 +3,13 @@ import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import { listingId, releaseConfig, root } from '../../scripts/release-config.ts'
 
-const { out } = releaseConfig()
+const { out, relay } = releaseConfig()
 export default defineConfig({
-  define: { SAMECOUCH_LISTING: JSON.stringify(listingId()) },
+  define: {
+    SAMECOUCH_SIGN_IN: JSON.stringify(
+      listingId() ? relay.replace(/^wss:/, 'https:') + '/v1/sign-in' : '',
+    ),
+  },
   publicDir: resolve(root, 'artwork'),
   plugins: [
     {

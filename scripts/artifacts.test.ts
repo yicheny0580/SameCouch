@@ -45,6 +45,8 @@ describe('unpacked release', () => {
 
 describe('compiled invitation page', () => {
   const id = 'abcdefghijklmnop'.repeat(2)
+  const signIn = 'https://room.watch/v1/sign-in'
+  const other = 'https://relay.example.invalid/v1/sign-in'
   const store = {
     SAMECOUCH_BUILD: 'store',
     SAMECOUCH_JOIN_ORIGIN: 'https://join.watch',
@@ -53,7 +55,7 @@ describe('compiled invitation page', () => {
   const config = releaseConfig({ ...store, SAMECOUCH_EXTENSION_ID: id })
   const preview = releaseConfig({ SAMECOUCH_BUILD: 'preview' })
   const local = releaseConfig({ SAMECOUCH_BUILD: 'local' })
-  function assets(listing: string) {
+  function assets(url: string) {
     const encode = (source: string) => new TextEncoder().encode(source)
     return new Map([
       [
@@ -70,30 +72,30 @@ describe('compiled invitation page', () => {
       ],
       ['_headers', encode("/*\n  Content-Security-Policy: connect-src 'none'")],
       ['_redirects', encode('/j/* /index.html 200')],
-      [
-        'join.js',
-        encode('install.href = "https://chromewebstore.google.com/detail/' + listing + '"'),
-      ],
+      ['join.js', encode('install.href = "' + url + '"')],
     ])
   }
   it('requires the privacy disclosure to be one click from the landing page', () => {
-    const files = assets(id)
+    const files = assets(signIn)
     files.set('privacy.html', new TextEncoder().encode('<main>Privacy</main>'))
     expect(() => validatePageAssets(files, config)).toThrow(/Limited Use/)
-    const unlinked = assets(id)
+    const unlinked = assets(signIn)
     unlinked.set(
       'index.html',
       new TextEncoder().encode('<meta name="referrer" content="no-referrer">'),
     )
     expect(() => validatePageAssets(unlinked, config)).toThrow(/privacy/)
   })
-  it('checks the actual bundled link against the expected listing for each build', () => {
-    validatePageAssets(assets(id), config)
-    validatePageAssets(assets(preview.listing), preview)
+  it('checks the actual bundled link against the expected sign-in for each build', () => {
+    validatePageAssets(assets(signIn), config)
+    expect(() =>
+      validatePageAssets(assets('https://chromewebstore.google.com/detail/' + id), config),
+    ).toThrow(/listing/)
+    validatePageAssets(assets(other), preview)
     validatePageAssets(assets(''), local)
-    expect(() => validatePageAssets(assets(id), local)).toThrow(/listing/i)
-    expect(() => validatePageAssets(assets(preview.listing), config)).toThrow(/listing/i)
-    expect(() => validatePageAssets(assets(''), config)).toThrow(/listing/i)
-    expect(() => validatePageAssets(assets(''), releaseConfig(store))).toThrow(/listing/i)
+    expect(() => validatePageAssets(assets(signIn), local)).toThrow(/sign-in|listing/i)
+    expect(() => validatePageAssets(assets(other), config)).toThrow(/sign-in|listing/i)
+    expect(() => validatePageAssets(assets(''), config)).toThrow(/sign-in|listing/i)
+    expect(() => validatePageAssets(assets(''), releaseConfig(store))).toThrow(/sign-in|listing/i)
   })
 })

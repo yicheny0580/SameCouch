@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // relay.test.ts covers real upgrades, admission and guest rejection after close.
 vi.mock('cloudflare:workers', () => ({
   DurableObject: class {
-    constructor(readonly ctx: unknown) {}
+    constructor(
+      readonly ctx: unknown,
+      readonly env = { SAMECOUCH_LOCAL: '1' },
+    ) {}
   },
 }))
 
@@ -38,7 +41,10 @@ class Socket {
 }
 
 const { Room } = await vi.importActual<{
-  Room: new (ctx: { getWebSockets: () => Socket[] }) => {
+  Room: new (
+    ctx: { getWebSockets: () => Socket[] },
+    env?: { SAMECOUCH_ACCESS: string },
+  ) => {
     webSocketMessage(socket: Socket, input: string): Promise<void>
     webSocketClose(socket: Socket): void
   }
@@ -52,6 +58,46 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('event-driven relay expiry', () => {
+  it('checks expiry and changed membership after hibernation before relaying', async () => {
+    const revision = 'a'.repeat(64)
+    const env = {
+      SAMECOUCH_ACCESS: JSON.stringify({
+        revision,
+        audience: 'c'.repeat(64),
+        hostname: 'relay.example.invalid',
+        listing: 'a'.repeat(32),
+        emails: ['one@example.invalid'],
+      }),
+    }
+    function member(id: string, policy: string, remaining: number) {
+      const ws = new Socket(id)
+      ws.serializeAttachment(
+        JSON.stringify({
+          ...JSON.parse(ws.deserializeAttachment()),
+          lease: { revision: policy, until: Date.now() + remaining },
+        }),
+      )
+      return ws
+    }
+    const active = member('active', revision, 10_000)
+    const expired = member('expired', revision, 500)
+    const stale = member('stale', 'b'.repeat(64), 10_000)
+    const priorDeployment = new Socket('legacy')
+    vi.advanceTimersByTime(500)
+    const room = new Room({ getWebSockets: () => [priorDeployment, expired, stale, active] }, env)
+    await room.webSocketMessage(active, ping)
+    for (const ws of [expired, stale, priorDeployment]) {
+      expect(ws.close).toHaveBeenCalledExactlyOnceWith(4001, 'Sign in again')
+      expect(ws.send).not.toHaveBeenCalled()
+    }
+    expect(active.send).toHaveBeenCalledWith(JSON.stringify({ type: 'peers', peers: ['active'] }))
+    vi.advanceTimersByTime(9500)
+    active.send.mockClear()
+    await room.webSocketMessage(active, ping)
+    expect(active.close).toHaveBeenCalledWith(4001, 'Sign in again')
+    expect(active.send).not.toHaveBeenCalled()
+  })
+
   it('retires an unfinished handshake only on activity after 15 seconds', async () => {
     const member = new Socket('member')
     const pending = new Socket()

@@ -174,23 +174,23 @@ export function validatePageAssets(files: Assets, config: ReturnType<typeof rele
   assert(invite.includes('name="referrer" content="no-referrer"'))
   assert(source(files, '_headers').includes("connect-src 'none'"))
   assert(source(files, '_redirects').includes('/j/* /index.html 200'))
-  const listings = new Set<string>()
-  for (const [file] of files)
-    if (file.endsWith('.js')) {
-      const script = source(files, file)
-      for (const link of script.matchAll(
-        /https:\/\/chromewebstore\.google\.com\/detail\/([a-p]{32})\b/g,
-      ))
-        listings.add(link[1]!)
-      assert(
-        !/location\.(?:hash|href)|document\.URL|new WebSocket/.test(script),
-        'Join page JS cannot read invites',
-      )
-    }
+  const signIns = new Set<string>()
+  for (const [file] of files) {
+    const content = source(files, file)
+    assert(!content.includes('chromewebstore.google.com'), 'Keep the listing behind sign-in')
+    if (!file.endsWith('.js')) continue
+    for (const link of content.matchAll(/https:\/\/[a-z0-9.-]+\/v1\/sign-in\b/g))
+      signIns.add(link[0])
+    assert(
+      !/location\.(?:hash|href)|document\.URL|new WebSocket/.test(content),
+      'Join page JS cannot read invites',
+    )
+  }
+  if (config.production) assert(config.listing, 'Missing Store listing')
   assert.deepEqual(
-    [...listings],
-    config.production ? [config.listing] : [],
-    'Bundled install link does not match the configured Chrome Web Store listing',
+    [...signIns],
+    config.production ? [config.relay.replace(/^wss:/, 'https:') + '/v1/sign-in'] : [],
+    'Expected the configured sign-in link',
   )
 }
 

@@ -2,9 +2,11 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { describe, expect, it, vi } from 'vitest'
 import * as artifacts from './artifacts'
 import { checkDeployment } from './check-deployment'
+import { checkAccess } from './check-access'
 import { releaseConfig } from './release-config'
 
 vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn(async () => undefined) }))
+vi.mock('./check-access', () => ({ checkAccess: vi.fn(async () => undefined) }))
 
 const config = releaseConfig({
   SAMECOUCH_BUILD: 'store',
@@ -51,6 +53,7 @@ describe('public deployment check', () => {
     expect(await checkDeployment(config, { request })).toBe(pages)
     expect(validate).toHaveBeenCalledExactlyOnceWith(config)
     expect(archive).not.toHaveBeenCalled()
+    expect(checkAccess).toHaveBeenCalledWith(config.relay, expect.any(AbortSignal))
     expect(request.mock.calls.map(([url]) => String(url)).sort()).toEqual(
       [
         'https://rooms.watch/health',

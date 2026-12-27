@@ -37,6 +37,7 @@ beforeAll(async () => {
     port: 0,
     inspectorPort: 0,
     local: true,
+    vars: { SAMECOUCH_LOCAL: '1' },
     logLevel: 'error',
     persist: false,
     experimental: {
@@ -109,10 +110,11 @@ async function captureSend(client: RoomClient, message: string) {
 describe('real local Durable Object', { timeout: 15_000 }, () => {
   it('rejects unknown routes and room URLs carrying query parameters', async () => {
     const host = await createRoom()
-    expect((await worker.fetch('/health')).status).toBe(200)
-    expect((await worker.fetch('/v1/rooms/' + host.roomId)).status).toBe(426)
-    expect((await worker.fetch('/v1/rooms/' + host.roomId + '?key=secret')).status).toBe(404)
-    expect((await worker.fetch('/other')).status).toBe(404)
+    const http = (path: string) => fetch('http://127.0.0.1:' + worker.port + path)
+    expect((await http('/health')).status).toBe(200)
+    expect((await http('/v1/rooms/' + host.roomId)).status).toBe(426)
+    expect((await http('/v1/rooms/' + host.roomId + '?key=secret')).status).toBe(404)
+    expect((await http('/other')).status).toBe(404)
   })
 
   it('agrees on one order for simultaneous commands and attests the host', async () => {

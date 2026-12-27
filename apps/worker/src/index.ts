@@ -1,4 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
+import { authorize, local, signedIn, leaseValidator, type AccessEnv, type Lease } from './access'
+import { parseConfig } from './access-config'
 import {
   authenticate,
   base64,
@@ -14,27 +16,56 @@ import {
   type Delivery,
 } from '@samecouch/protocol/wire'
 
-interface Env {
+interface Env extends AccessEnv {
   ROOMS: DurableObjectNamespace<Room>
 }
 
 export default {
-  fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url)
     if (request.method !== 'GET') return new Response('Method not allowed', { status: 405 })
+    const dev = local(env, url)
+    const config = parseConfig(env.SAMECOUCH_ACCESS)
+    if (!dev && (!config || url.hostname !== config.hostname || url.protocol !== 'https:'))
+      return new Response('Unavailable', { status: 503 })
     if (url.pathname === '/health') return Response.json({ ok: true })
     const room = ROOM_PATH.exec(url.pathname)
     const pair = PAIR_PATH.exec(url.pathname)
-    if (url.search || (!room && !pair)) return new Response('Not found', { status: 404 })
+    const signIn = url.pathname === '/v1/sign-in' && !!config
+    const probe = url.pathname === '/v1/session'
+    if (url.search || (!room && !pair && !signIn && !probe))
+      return new Response('Not found', { status: 404 })
+    const denied = () =>
+      new Response('Access required', { status: 403, headers: { 'Cache-Control': 'no-store' } })
+    if (
+      !dev &&
+      !signIn &&
+      !/^chrome-extension:\/\/[a-p]{32}$/.test(request.headers.get('Origin') ?? '')
+    )
+      return denied()
+    const lease = config && (await authorize(request, config, ctx.access))
+    if (!dev && !lease) return denied()
+    if (signIn) return signedIn(config.listing)
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('WebSocket required', { status: 426 })
     }
+    if (probe) {
+      const { 0: client, 1: server } = new WebSocketPair()
+      server.accept()
+      server.send('ready')
+      server.close(1000)
+      return new Response(null, { status: 101, webSocket: client })
+    }
     const name = room ? 'room/' + room[1] : 'pair/' + pair?.[1]
-    return env.ROOMS.getByName(name).fetch(request)
+    // Strip the cookie, identity and all caller-supplied headers at the boundary.
+    const headers = new Headers({ Upgrade: 'websocket' })
+    if (lease) headers.set('X-SameCouch-Lease', JSON.stringify(lease))
+    return env.ROOMS.getByName(name).fetch(request.url, { headers })
   },
 } satisfies ExportedHandler<Env>
 
 interface Pending {
+  lease?: Lease
   kind: 'pending'
   room: string
   challenge: string
@@ -42,6 +73,7 @@ interface Pending {
 }
 
 interface Member {
+  lease?: Lease
   kind: 'member'
   peer: string
   id: string
@@ -54,6 +86,7 @@ interface Member {
 }
 
 interface Pair {
+  lease?: Lease
   kind: 'offer' | 'request'
   expires: number
   stage: 'waiting' | 'matched' | 'sent'
@@ -91,7 +124,12 @@ function tail(history: Delivery[], latest: Delivery): Delivery[] {
 }
 
 export class Room extends DurableObject<Env> {
+  private readonly validLease = leaseValidator(this.env)
+
   override fetch(request: Request): Response {
+    const raw = request.headers.get('X-SameCouch-Lease')
+    const lease = raw ? (JSON.parse(raw) as Lease) : undefined
+    if (!this.validLease(lease)) return new Response('Access required', { status: 403 })
     this.prune()
     const path = new URL(request.url).pathname
     const pair = PAIR_PATH.exec(path)
@@ -100,10 +138,10 @@ export class Room extends DurableObject<Env> {
     if (this.ctx.getWebSockets().length >= 16) return new Response('Busy', { status: 429 })
     const { 0: client, 1: ws } = new WebSocketPair()
     this.ctx.acceptWebSocket(ws)
-    if (pair) this.openPair(ws, pair[2] === 'offer')
+    if (pair) this.openPair(ws, pair[2] === 'offer', lease)
     else if (room) {
       const challenge = randomToken(16)
-      save(ws, { kind: 'pending', room, challenge, seen: Date.now() })
+      save(ws, { kind: 'pending', room, challenge, seen: Date.now(), lease })
       send(ws, { type: 'challenge', challenge })
     }
     return new Response(null, { status: 101, webSocket: client })
@@ -122,8 +160,9 @@ export class Room extends DurableObject<Env> {
         const peer = await authenticate(current.room, current.challenge, msg)
         const id = await peerId(peer)
         // Verification yields the event loop. Accept once and read fresh membership only now.
+        this.prune()
         if (ws.readyState === WebSocket.OPEN && state(ws).kind === 'pending') {
-          this.admit(ws, peer, id, msg.owner === peer, current.challenge)
+          this.admit(ws, peer, id, msg.owner === peer, current)
         }
       } else if (current.kind === 'member') {
         this.message(ws, current, msg)
@@ -146,11 +185,15 @@ export class Room extends DurableObject<Env> {
   private members() {
     return this.ctx.getWebSockets().flatMap((ws) => {
       const member = state(ws)
-      return member.kind === 'member' && ws.readyState === WebSocket.OPEN ? [{ ws, member }] : []
+      return member.kind === 'member' &&
+        ws.readyState === WebSocket.OPEN &&
+        this.validLease(member.lease)
+        ? [{ ws, member }]
+        : []
     })
   }
 
-  private admit(ws: WebSocket, peer: string, id: string, host: boolean, session: string) {
+  private admit(ws: WebSocket, peer: string, id: string, host: boolean, pending: Pending) {
     const active = this.members()
     const previous = active.find((connection) => connection.member.peer === peer)
     if (!host && active.length === 0) return retire(ws, 4004, 'Room has ended')
@@ -161,7 +204,8 @@ export class Room extends DurableObject<Env> {
       kind: 'member',
       peer,
       id,
-      session,
+      session: pending.challenge,
+      lease: pending.lease,
       seen: Date.now(),
       tokens: 60,
       received: 0,
@@ -221,6 +265,10 @@ export class Room extends DurableObject<Env> {
     const now = Date.now()
     for (const ws of this.ctx.getWebSockets()) {
       const current = state(ws)
+      if (current.kind !== 'retired' && !this.validLease(current.lease)) {
+        this.remove(ws, 4001, 'Sign in again')
+        continue
+      }
       if (
         (current.kind === 'member' && now - current.seen > 65_000) ||
         (current.kind === 'pending' && now - current.seen > 15_000) ||
@@ -239,12 +287,12 @@ export class Room extends DurableObject<Env> {
     return undefined
   }
 
-  private openPair(ws: WebSocket, offer: boolean) {
+  private openPair(ws: WebSocket, offer: boolean, lease?: Lease) {
     const inviter = this.findPair('offer')
     if (offer && !inviter) {
-      save(ws, { kind: 'offer', stage: 'waiting', expires: Date.now() + PAIR_LIFETIME_MS })
+      save(ws, { kind: 'offer', stage: 'waiting', expires: Date.now() + PAIR_LIFETIME_MS, lease })
     } else if (!offer && inviter?.pair.stage === 'waiting' && !this.findPair('request')) {
-      save(ws, { kind: 'request', stage: 'waiting', expires: inviter.pair.expires })
+      save(ws, { kind: 'request', stage: 'waiting', expires: inviter.pair.expires, lease })
     } else {
       send(ws, { type: 'unavailable' })
       return retire(ws, 4004, 'Code expired or already used')

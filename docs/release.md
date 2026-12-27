@@ -8,15 +8,16 @@ For an update, use the existing Cloudflare projects and the same Chrome item. Th
 
 The [Quality workflow](../.github/workflows/quality.yml) runs actionlint, the frozen install, static checks, unit and integration tests, a production-shaped extension build, sandboxed browser tests and dependency audit. Pull requests have no Cloudflare credentials. The protected GitHub environment is called `production` and permits deployments from the `main` branch only.
 
-After verification, [the deployment plan](../scripts/ci-targets.ts) checks that the commit is still the tip of `main` and compares it with the last production deployment. A new repo, a failed deployment or an explicit manual release selects both services. Changing just the extension and root version does not redeploy the room relay. The production job runs on a fresh runner and only gives the two upload steps Cloudflare credentials. The [final check](../scripts/check-deployment.ts) verifies Worker health, the invitation rewrite, privacy headers and the deployed static files. A rollout can take up to a minute to reach the production alias. Unexpected redirects fail immediately.
+After verification, [the deployment plan](../scripts/ci-targets.ts) checks that the commit is still the tip of `main` and compares it with the last production deployment. A new repo, a failed deployment or an explicit manual release selects both services. Changing just the extension and root version does not redeploy the room relay. The production job runs on a fresh runner and limits each production credential to its upload or policy step. The [final check](../scripts/check-deployment.ts) verifies Worker health, anonymous sign-in and WebSocket redirects, the invitation rewrite, privacy headers and the deployed static files. A rollout can take up to a minute to reach the production alias. Unexpected redirects fail immediately.
 
-Use **Actions → Quality → Run workflow** on `main`. By default the manual run verifies only. Select **Verify main and redeploy both Cloudflare services** for a deliberate redeploy, for example after rotating a credential. To retry a failed release, check the current main commit and address the failure first. The Worker and Pages uploads are independent. A failure after one upload can leave a partial deployment. Revert the offending source on `main` and verify both endpoints after the next run if rollback is needed.
+Use **Actions → Quality → Run workflow** on `main`. By default the manual run verifies only. Select **Verify main, apply beta access and deploy both Cloudflare services** for a deliberate redeploy, for example after rotating a credential. To retry a failed release, check the current main commit and address the failure first. The Worker and Pages uploads are independent. A failure after one upload can leave a partial deployment. Revert the offending source on `main` and verify both endpoints after the next run if rollback is needed.
 
-For a new installation, provision both services and reserve the Chrome item as described below. Configure these values in **Settings → Environments → production** before enabling delivery.
+For a new installation, provision both services and reserve the Chrome item as described below. Follow the [hosted beta setup](access.md#one-time-cloudflare-setup). Configure these values in **Settings → Environments → production** and restrict deployments to the main branch. Then set the **repository variable** `SAMECOUCH_DEPLOY_ENABLED` to `true` to enable delivery.
 
 | Kind                  | Values                                                                                                                                    |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Environment secrets   | `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`                                                                                        |
+| Access secrets        | `SAMECOUCH_ALLOWED_EMAILS`, `SAMECOUCH_ACCESS_AUD`, `SAMECOUCH_ACCESS_POLICY_ID`, `SAMECOUCH_POLICY_TOKEN`                                |
+| Deployment secrets    | `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`                                                                                        |
 | Environment variables | `SAMECOUCH_JOIN_ORIGIN`, `SAMECOUCH_RELAY_ORIGIN`, `SAMECOUCH_PAGES_PROJECT`, `SAMECOUCH_PAGES_BRANCH` (`main`), `SAMECOUCH_EXTENSION_ID` |
 
 Use a dedicated [account token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/). Track the actual policy and expiration in the private release record. For rotation, create the replacement first, update the environment secret through Settings or standard input to `gh secret set`, run a manual release, verify its endpoints, then revoke the old credential. Keep Cloudflare credentials out of repository files and command arguments.
@@ -43,7 +44,6 @@ Authenticate to the selected account. Verify the account in your own terminal. T
 pnpm --filter @samecouch/worker exec wrangler login
 pnpm --filter @samecouch/worker exec wrangler whoami
 pnpm run deploy worker --dry-run
-pnpm run deploy worker
 ```
 
 In the Cloudflare dashboard, choose **Workers & Pages**, create a **Pages** project using [Direct Upload](https://developers.cloudflare.com/pages/get-started/direct-upload/) and use production branch `main`. For an existing project, check its production branch. Use the **assigned** Pages hostname, which can include a suffix. A custom domain is optional. Confirm you control both hosts and intend to keep them stable before issuing invitations.
@@ -68,13 +68,12 @@ Copy [.env.example](../.env.example) to an ignored `.env` and set the public val
 
 An optional `SAMECOUCH_SUBMITTED_SHA256` pins the ZIP digest from a separate submission record. Before testing a new candidate, clear the prior version's digest. At submission, retain the actual ZIP and its hash separately from the build output and pin that value when testing again. A checksum generated alongside a rebuild cannot identify the original upload on its own.
 
-Load your locally edited settings in a POSIX shell, then run the checks below. The health route should return a successful JSON response.
+Load your locally edited settings in a POSIX shell, then run the checks below. The health route should return a successful JSON response after the first configured production delivery. A live Worker deploy needs the private membership binding. For initial provisioning, reserve the relay hostname and configure Access before deploying through Actions.
 
 ```sh
 set -a
 . ./.env
 set +a
-curl --fail --silent --show-error "https://${SAMECOUCH_RELAY_ORIGIN#wss://}/health"
 pnpm package:store
 ```
 
@@ -84,9 +83,9 @@ The archive contains the extension at the ZIP root with a SHA-256 sidecar. The a
 
 1. In the [Chrome Web Store developer dashboard](https://chrome.google.com/webstore/devconsole), create a draft using the ZIP from `artifacts/store`. Keep it unpublished. Record the 32-character item ID.
 2. Set `SAMECOUCH_EXTENSION_ID` locally, reload the environment, run `pnpm package:store` again, then run `pnpm run deploy pages`. For a local rehearsal use `pnpm run deploy pages --dry-run`. Both deployment targets reject unknown flags before starting work. The Pages rehearsal builds and validates the site without uploading. The extension ID controls the landing-page install link.
-3. Verify the **production** alias serves `/privacy.html` and rewrites `/j/<room-id>` to the static entry point. Test a throwaway invitation with no extension installed. Its install button should link to that exact ID. An unpublished item may be unavailable to ordinary profiles until approved. Test with an authorized publisher or tester profile.
+3. Verify the **production** alias serves `/privacy.html` and rewrites `/j/<room-id>` to the static entry point. Test a throwaway invitation with no extension installed. The Sign in link should open the relay’s `/v1/sign-in` page without the invitation key. After verification, its install button should link to that exact ID. An unpublished item may be unavailable to ordinary profiles until approved. Test with an authorized publisher or tester profile.
 4. Check the deployed HTTP responses for `Referrer-Policy: no-referrer` and a CSP with `connect-src 'none'`. Keep the invitation site free of analytics and third-party JavaScript. A script running there could read the fragment. Use a dedicated trusted origin.
-5. With the same settings loaded, run `pnpm smoke:deployed`. The command checks the ZIP checksum, compares every packaged file with the unpacked extension and verifies the two production HTML responses, privacy headers and Worker health. Two disposable Chromium profiles then use the [W3C media page](https://www.w3.org/2010/05/video/mediaevents.html). The guest opens a real invitation before installation. Only same-origin requests for expected files are allowed while the key is present. The check verifies live asset bytes without following redirects, the Store destination and automatic panel opening on join. Both profiles must control playback across a reload. Each session checkpoint count must go from one to zero after leaving. This requires network access, sends test traffic to the configured deployment and never needs a saved login. Disable tracing and debug logging to keep temporary invites out of reports.
+5. With the same settings loaded, run `pnpm smoke:deployed` in a terminal. Enter the approved email and one-time PIN for each temporary profile when prompted. Both can use the same approved mailbox. The prompts hide input. Never supply those values in command arguments or CI. The command checks the ZIP checksum, compares every packaged file with the unpacked extension and verifies the two production HTML responses, privacy headers and Worker health. Two disposable Chromium profiles then use the [W3C media page](https://www.w3.org/2010/05/video/mediaevents.html). The guest opens a real invitation before installation. Only same-origin requests for expected files are allowed while the key is present. The check verifies live asset bytes without following redirects, the Store destination and automatic panel opening on join. Both profiles must control playback across a reload. Each session checkpoint count must go from one to zero after leaving. This requires network access, sends test traffic to the configured deployment and never needs a saved login. Disable tracing and debug logging to keep temporary invites out of reports.
 
 ## 4. Publish and verify distribution
 

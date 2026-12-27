@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert'
 import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { validatePages } from './artifacts'
+import { checkAccess } from './check-access'
 import { releaseConfig } from './release-config'
 
 type Config = ReturnType<typeof releaseConfig>
@@ -28,6 +29,7 @@ async function checkServices(
   const health = await get(relay)
   const result: unknown = await health.json().catch(() => null)
   assert(isDeepStrictEqual(result, { ok: true }), 'Unexpected relay /health response')
+  await checkAccess(config.relay, signal)
 
   for (const [file, bytes] of assets) {
     if (file === '_headers' || file === '_redirects') continue
@@ -82,6 +84,6 @@ if (import.meta.main) {
   const config = releaseConfig({ ...process.env, SAMECOUCH_BUILD: 'store' })
   await checkDeployment(config, { retry: true })
   console.log(
-    'Verified Worker health and the deployed landing page, invitation, privacy page and public assets.',
+    'Verified Worker health, anonymous Access enforcement, landing page, invitation, privacy page and public assets.',
   )
 }
