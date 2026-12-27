@@ -1,5 +1,24 @@
 # Live site checks
 
+## Private beta on 27 December 2026
+
+**0.1.3 · Chrome for Testing 161.0.8219.4 on macOS.** The [production release](https://github.com/yicheny0580/SameCouch/actions/runs/52157709700) verified five anonymous redirects to Cloudflare Access, Worker health, the invitation rewrite, privacy headers and static files. Two temporary Chrome profiles signed in separately with the same approved address. Both reached the intended Store destination. Using the unpacked candidate with the production Worker and Pages, the host shared the [W3C video](https://www.w3.org/2010/05/video/mediaevents.html). The guest opened the invitation before loading the extension and joined without a reload. Both profiles controlled playback, recovered after refresh and cleared their session checkpoints on leave. This run used one approved identity on one Mac. Store installation and different physical devices are separate checks.
+
+Signed-out checks used the actual production invitation page with both the submitted **0.1.1** archive and **0.1.3**. The sign-in link remained accessible with either extension loaded. The test marker in the fragment stayed out of login and page requests. In 0.1.3 a failed Join kept the original invitation available and created no room checkpoint.
+
+**Public sites with the local relay.** The separate `pnpm smoke:live` run passed four of seven cases. Each used two clean profiles without site accounts.
+
+| Case                                       | Observation                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google DAI, one live insert                | The clean reference paused at 79.3 s. At 102 s of content, the stream with the insert read 111.818 s.                                                                                                                                                                                                                                  |
+| Google DAI, two live players               | Breaks began 498 ms apart and overlapped for 9,706 ms. Both resumed automatically. The median gap was 16.9 ms over 43 frame pairs.                                                                                                                                                                                                     |
+| YouTube, buffered seek                     | The 12 s target was inside both buffers. The resumed median gap was 16.7 ms over 44 pairs. Reload caught up at 4.0 s after rewind.                                                                                                                                                                                                     |
+| YouTube, long seek                         | Both adapters accepted 431 s with only 20 s buffered. A media host returned HTTP 403 and both players lost their decoded frames. A separate Chrome profile with no extension used YouTube’s own 7 shortcut. It reported 444.2 s with the buffer still ending at 20 s, then showed a playback error. Long seeks remain unverified here. |
+| Bilibili, long seek and multipart autoplay | Both cases stopped when a site login dialog paused one viewer. The local panel identified the prompt and the peer waited. Neither case proves signed-in playback.                                                                                                                                                                      |
+| Kubb, requested episode                    | Both players reached 2,937.1 s from 48 s of buffer. The resumed median was 16.7 ms across 45 pairs. Refresh and rewind ended at 2,929.0 s.                                                                                                                                                                                             |
+
+## Earlier checks
+
 **27 December 2026 · SameCouch 0.1.0 local · Chromium 148.0.7778.96 on macOS.** Two clean browser profiles loaded the unpacked extension and the actual public sites. Room traffic stayed on the local Wrangler relay. There were no personal sessions, logins, blockers, fake pages, network overrides or autoplay exceptions. Both viewers ran on the same machine.
 
 | Site                                                                                    | What happened                                                                                                                                                                                                                                                                         | Result                                                                                                       |
@@ -48,11 +67,11 @@ A second check compared local builds of 0.1.1 and 0.1.2 with a real W3C video an
 
 Both profiles reconnected with no selection. The submitted version still reported `ready` and no expiry time. The candidate reported `away` and started the ten-minute interval. Both profiles then explicitly left. A [virtual-clock regression](../apps/extension/src/offscreen/session.test.ts) covers the full deadline after reconnection. A separate two-profile check of 0.1.2 against the deployed relay passed invitation, playback, guest pause, refresh and explicit leave.
 
-## Two latest combined runs
+## Earlier combined runs
 
 Both runs passed five of seven checks. The results on Bilibili changed between visits.
 
-**Final build.** Kubb sought to 2,937.1 s with 48 s buffered. The resumed sample had a 23.4 ms median gap over 45 pairs and refresh caught up at 2,929.0 s. Bilibili's long seek to 431.3 s also passed, with an 8.4 ms median over 54 pairs. A sign-in prompt stopped one viewer during the separate multipart case. The YouTube buffered check measured 24.9 ms over 43 frame pairs. Both players reported a playback error after the long seek. Both Google DAI cases passed again. The two live breaks began 1 ms apart, overlapped for 10,254 ms and returned to playback with a 0.1 ms median gap over 43 pairs.
+**Later of the two builds.** Kubb sought to 2,937.1 s with 48 s buffered. The resumed sample had a 23.4 ms median gap over 45 pairs and refresh caught up at 2,929.0 s. Bilibili's long seek to 431.3 s also passed, with an 8.4 ms median over 54 pairs. A sign-in prompt stopped one viewer during the separate multipart case. The YouTube buffered check measured 24.9 ms over 43 frame pairs. Both players reported a playback error after the long seek. Both Google DAI cases passed again. The two live breaks began 1 ms apart, overlapped for 10,254 ms and returned to playback with a 0.1 ms median gap over 43 pairs.
 
 A separate YouTube repeat used two visible Chromium windows with temporary profiles. The browser instances suppressed audio output for the test. No media requests or user-agent settings were modified. Before seeking, the pair measured a 0.1 ms median over 54 frames. Both site adapters accepted 431 s with 24 s buffered. Neither decoded video at the destination. A video delivery host returned HTTP 403 and both players displayed playback errors. This result persisted outside headless mode.
 

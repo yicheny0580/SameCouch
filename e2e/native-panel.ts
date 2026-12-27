@@ -1,6 +1,6 @@
 import { expect, type CDPSession } from '@playwright/test'
 
-type Button = 'create' | 'share' | 'play' | 'pause' | 'leave'
+type Button = 'sign-in' | 'create' | 'share' | 'play' | 'pause' | 'leave'
 type Point = { x: number; y: number }
 
 // Chrome owns this surface. It is absent from BrowserContext.pages(). Attach
@@ -67,7 +67,7 @@ export async function nativePanel(browser: CDPSession, workerUrl: string) {
       await send('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, ...point })
     }
   }
-  async function visible(id: 'connected' | 'attached') {
+  async function visible(id: Button | 'connected' | 'attached') {
     const reply = (await send('Runtime.evaluate', {
       expression: `!!document.querySelector('[data-testid="${id}"]')?.checkVisibility()`,
       returnByValue: true,

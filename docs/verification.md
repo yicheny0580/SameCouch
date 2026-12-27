@@ -1,6 +1,6 @@
 # SameCouch verification
 
-This checklist maps the original handoff to executable evidence. Rows 20–22 add everyday interruptions and episode changes. The reference numbers are line ranges in the original brief. A local pass covers a specific test case. It does not imply Store approval, live deployment or compatibility with every video site.
+This checklist maps the original handoff to executable evidence. Rows 20–22 cover everyday interruptions and episode changes. Row 23 covers the hosted beta. The reference numbers are line ranges in the original brief. A local pass covers a specific test case. It does not imply Store approval, live deployment or compatibility with every video site.
 
 ## Reproduce
 
@@ -21,13 +21,17 @@ For 0.1.0 the primary workspace ran `CI=true SAMECOUCH_IDLE_TEST=1 pnpm verify` 
 
 A separate clean checkout ran `pnpm bootstrap`, `pnpm check` with the idle case enabled and `pnpm package:preview` on Node 24.15.0. All 307 tests passed. The two preview ZIPs were byte-for-byte identical, with SHA-256 `1219bc6c04f3c886560da77921e6d624ae9485655eb59282407df71048808cc4`. This archive uses reserved origins and must never be published.
 
-Five of seven [live checks](live-sites.md#two-latest-combined-runs) passed in the last combined run. The public-site suite is separate from the 33 local scenarios. These checks used temporary profiles on one Mac with a local relay. Different physical devices, installation through the unlisted Store item and an update from an earlier release remain unverified.
+For the earlier release, five of seven [live checks](live-sites.md#earlier-combined-runs) passed in each of two runs. The public-site suite is separate from the 33 local scenarios. These checks used temporary profiles on one Mac with a local relay. Different physical devices, installation through the unlisted Store item and an update from an earlier release remain unverified.
 
 For **0.1.1**, `CI=true SAMECOUCH_IDLE_TEST=1 pnpm verify` on Node 26.0.0 passed all 314 unit and integration tests across 22 files and all 33 Chromium scenarios in the browser stage (5.3 minutes). `pnpm audit:deps` found no known vulnerabilities. The checks include a mismatched archive and the arguments used to deploy the Worker and Pages separately. The packaging tool compares the archive, its sidecar and an optional independently retained submission digest.
 
 A clean Node 24.15.0 copy using the frozen lockfile passed the 310 tests available before the four deployment argument checks were added. It produced the same 0.1.1 ZIP byte-for-byte as Node 26 and passed the deployment check. [Production results](live-sites.md#production-relay-and-the-submitted-package) cover the submitted package with Cloudflare, W3C, YouTube, Kubb, Bilibili, consecutive episodes and a full eight-person room.
 
+For **0.1.3**, `SAMECOUCH_IDLE_TEST=1 pnpm verify` passed 417 unit and integration tests across 31 files and all 33 browser tests at `4cf58bb`. The browser stage took 4.3 minutes with Chrome for Testing 161.0.8219.4 and no retries. The dependency audit reported no known vulnerabilities. A fresh public clone on Node 24.15.0 passed the same 417 checks with a frozen lockfile and produced preview and Store archives identical to those on Node 26.0.0. The separate eight-profile run measured a maximum pairwise median of 20.0 ms before and after an ad. Both [preview tests](../e2e/permissions.spec.ts), including the new 34th browser scenario for signed-out invitations, also passed locally.
+
 ## Hosted results
+
+The [0.1.3 deployment](https://github.com/yicheny0580/SameCouch/actions/runs/52157709700) verified the Access configuration before the Worker upload, checked the email policy afterward and validated the live relay and Pages responses. The [browser and live-site report](live-sites.md#private-beta-on-27-december-2026) separates two approved profiles on the hosted service from the public video tests using a local room.
 
 On 27 December 2026, `8d5df55` passed the complete `Quality` workflow on GitHub’s Ubuntu 24.04 runner. Its 314 unit and integration tests and 33 browser scenarios included the idle relay case, a native side panel and a sandboxed Chromium executable. The initial run failed to launch sandboxed Chromium. The replacement profile is scoped to the installed Playwright binary on that runner.
 
@@ -59,6 +63,7 @@ The first deployment from `main` published the relay and Pages for `f240d59` and
 | R20 | Added                | [Continuity](../e2e/continuity.spec.ts) exercises two independent rooms in one profile, unique tab ownership, private drafts, duplicate invites and actual Chrome discard. [Both viewers closing every video and panel](../e2e/cleanup.spec.ts) tests a pause and later explicit resume without surprise tab creation. [Restart](../e2e/restart.spec.ts) closes the offscreen context. Tests cover tab close, restoration, transfer, canceled discovery, late controls, socket churn and stale selections. | Headless Chrome sometimes requires a reload of a discarded tab after activation. The test verifies `document.wasDiscarded`. |
 | R21 | Added                | [Session cases](../apps/extension/src/offscreen/session.test.ts) check proposal timing and consent withdrawal. Reducer tests check disagreement, longer credits and rewinding. Chromium covers both automatic and mixed-consent advancement. A [live multipart test](live-sites.md) exercised Bilibili's own next-part navigation.                                                                                                                                                                         | A site can start the next video before the extension can stage it. Ambiguous episodes require a choice.                     |
 | R22 | Added                | The optional [full episode test](../e2e/soak.spec.ts) checks nine frame windows with both panels closed until episode three. The [two-episode journey](../e2e/continuity.spec.ts) combines two viewers, a one-second offset, a locked room, chat before and after, early finish, manual confirmation, offset reset and measured playback convergence.                                                                                                                                                      | Repeat across two physical machines after provisioned release.                                                              |
+| R23 | Added                | [Hosted Worker cases](../apps/worker/test/hosted.test.ts) exercise simulated membership and removal for sign-in, session, room and both pairing routes. The [Chrome check](../e2e/permissions.spec.ts) covers a denied upgrade and a separate sign-in tab. The [live smoke test](../e2e/deployed.ts) requires two approved sign-ins.                                                                                                                                                                       |
 
 ## Interpreting sync numbers
 
