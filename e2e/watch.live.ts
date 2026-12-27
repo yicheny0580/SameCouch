@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { launchProfile, triggerAction, waitForServices } from './chromium'
+import { launchProfile, openPublicPlayer, triggerAction, waitForServices } from './chromium'
 import { connect, measureGap } from './friends'
 
 // Only public pages, temporary profiles and a local room. No login, network interception,
@@ -204,17 +204,7 @@ for (const [name, url] of Object.entries(sites)) {
           }
         })
         await page.setViewportSize({ width: 1280, height: 768 })
-        const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 })
-        expect(response?.ok()).toBe(true)
-        // Bilibili can replace the document while it chooses a locale.
-        await page.waitForFunction(
-          () =>
-            Array.from(document.querySelectorAll('video')).some(
-              (v) => v.offsetWidth > 120 && v.readyState >= 2 && v.duration > 180,
-            ),
-          undefined,
-          { timeout: 40_000, polling: 250 },
-        )
+        await openPublicPlayer(page, url)
         await triggerAction(page, worker)
         return page
       }

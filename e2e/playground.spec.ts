@@ -1,7 +1,33 @@
 import { expect, test } from '@playwright/test'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { root } from './chromium'
+import { openPublicPlayer, root } from './chromium'
+
+test('the live-site check distinguishes page and player failures before toolbar activation', async ({
+  page,
+}) => {
+  await page.route('**/denied', (route) =>
+    route.fulfill({ status: 403, body: 'Private page message' }),
+  )
+  await page.route('**/gate', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<div class="bili-mini-content-wp">Private account details</div><video></video>',
+    }),
+  )
+  await expect(openPublicPlayer(page, '/denied')).rejects.toThrow(
+    /^Site navigation failed before toolbar activation \(HTTP 403\)\.$/,
+  )
+  const message = await openPublicPlayer(page, '/gate', 100).then(
+    () => '',
+    (error: Error) => error.message,
+  )
+  expect(message).toContain('No playable main video before toolbar activation')
+  expect(message).toContain('"signIn":true')
+  expect(message).not.toContain('Private')
+  expect(message).not.toContain('/gate')
+  await openPublicPlayer(page, '/basic')
+})
 
 test('the dual launcher opens both profiles and exits when one closes', async () => {
   const { stdout } = await promisify(execFile)(

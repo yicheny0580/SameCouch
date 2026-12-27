@@ -1,5 +1,34 @@
 # Live site checks
 
+## GitHub release on 27 December 2026
+
+**0.1.4 · Chrome for Testing 161.0.8219.4 on macOS.** Ran `pnpm smoke:live` with a local relay and separate, signed-out profiles. The builds used the same public pages and player scenarios. The first candidate passed six of seven cases. The [updated driver](https://github.com/yicheny0580/SameCouch/pull/6) passed four of seven. The two Bilibili cases encountered sign-in dialogs. The YouTube seek beyond the buffer failed on both runs. The tests load the local extension built from the candidate source. The separate [production check](release.md#3-reserve-the-extension-id-and-deploy-pages) uses the packaged extension.
+
+### Updated driver
+
+- Both Google DAI scenarios passed. The clean reference waited at 79.3 s. At 102 s of content the inserted stream read 111.819 s. With both viewers seeing the insert, breaks began 4 ms apart, overlapped for 10.247 s and resumed automatically. The median gap was 0.1 ms over 44 paired frames.
+- YouTube resumed within the buffer at a median gap of 16.7 ms over 43 pairs. Neither viewer decoded the target frame after the long seek. Both players showed a site error.
+- Both Bilibili cases stopped at a sign-in dialog. The tests leave authentication to the viewer. They cannot verify continuation while access is blocked.
+- Kubb resumed after a seek to 2,937.1 s. The median gap was 0.1 ms over 45 pairs. The reloaded player caught up at 2,929 s.
+
+### GitHub-hosted browser
+
+The [optional public site job](https://github.com/yicheny0580/SameCouch/actions/runs/52167231866/job/161313725714) passed three of seven on Ubuntu. Both Google DAI cases passed. The two-player median after the insert was 16.9 ms over 43 pairs. Kubb resumed with a 40.0 ms median over 45 pairs. Neither YouTube URL produced a visible, decoded main video within 40 seconds. Both Bilibili page requests returned unsuccessful responses. Those four failures occurred before clicking the toolbar action in the first profile.
+
+### Initial candidate before the timing change
+
+| Case                                 | Result                                                                                                                                               |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google DAI against a clean reference | The reference waited at 79.3 s. At 102 s of content the inserted stream clock read 111.822 s.                                                        |
+| Google DAI with two viewers          | Breaks started 500 ms apart and overlapped for 9.71 s. Both players resumed and showed the same frames after the break.                              |
+| YouTube within the buffer            | Both profiles reached 12 s. The median gap on resume was 16.7 ms over 43 frame pairs. Reload and rewind caught up at 4 s.                            |
+| YouTube beyond the buffer            | **Failed.** Both players accepted the 431 s seek with 20 s buffered. A media host returned HTTP 403 and neither decoded the target frame.            |
+| Bilibili beyond the buffer           | The 431.3 s seek worked from a 55 s buffer. The median on resume was 0.0 ms over 53 pairs. Refresh and rewind caught up at 423.3 s.                  |
+| Bilibili autoplay                    | The next numbered part started for both viewers. The median gap there was 0.0 ms over 37 pairs. Account prompts blocked this case on an earlier run. |
+| Kubb                                 | Both players sought to 2,937.1 s with 48 s buffered. The median on resume was 16.7 ms over 44 pairs. Refresh and rewind caught up at 2,929 s.        |
+
+Outside the seven cases, a plain Chrome profile with no extension opened the same YouTube video and used the site’s own `seekTo(431, true)` method. The clock changed but no target frame decoded. The player displayed an error after 22 seconds. The control did not record a 403. A separate two-profile test on the second YouTube video failed at 603.2 s with a media HTTP 403. We could reproduce the playback failure without the extension. Long YouTube seeks remain unreliable in these profiles. No playback thresholds were changed.
+
 ## Private beta on 27 December 2026
 
 **0.1.3 · Chrome for Testing 161.0.8219.4 on macOS.** The [production release](https://github.com/yicheny0580/SameCouch/actions/runs/52157709700) verified five anonymous redirects to Cloudflare Access, Worker health, the invitation rewrite, privacy headers and static files. Two temporary Chrome profiles signed in separately with the same approved address. Both reached the intended Store destination. Using the unpacked candidate with the production Worker and Pages, the host shared the [W3C video](https://www.w3.org/2010/05/video/mediaevents.html). The guest opened the invitation before loading the extension and joined without a reload. Both profiles controlled playback, recovered after refresh and cleared their session checkpoints on leave. This run used one approved identity on one Mac. Store installation and different physical devices are separate checks.

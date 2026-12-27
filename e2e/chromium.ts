@@ -67,6 +67,48 @@ export async function launchProfile(
   })
 }
 
+// Exercise the public page before activating the extension. A page can
+// return an HTTP error or a working HTML shell with no playable media.
+// Report counts only. The page, its URLs and error text can contain identifiers.
+export async function openPublicPlayer(page: Page, url: string, timeout = 40_000) {
+  const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 })
+  if (!response?.ok()) {
+    const reason = response ? 'HTTP ' + response.status() : 'no response'
+    throw new Error('Site navigation failed before toolbar activation (' + reason + ').')
+  }
+  // Bilibili can replace the document while it chooses a locale.
+  try {
+    await page.waitForFunction(
+      () =>
+        Array.from(document.querySelectorAll('video')).some(
+          (v) => v.offsetWidth > 120 && v.readyState >= 2 && v.duration > 180,
+        ),
+      undefined,
+      { timeout, polling: 250 },
+    )
+  } catch (error) {
+    if (!(error instanceof Error) || error.name !== 'TimeoutError') throw error
+    const summary = await page
+      .evaluate(() => {
+        const all = Array.from(document.querySelectorAll('video'))
+        const large = all.filter((v) => v.offsetWidth > 120)
+        return {
+          videos: all.length,
+          large: large.length,
+          decoded: large.filter((v) => v.readyState >= 2).length,
+          mediaErrors: all.filter((v) => v.error).length,
+          playerError: !!document.querySelector('.ytp-error-content')?.checkVisibility(),
+          signIn: !!document.querySelector('.bili-mini-content-wp')?.checkVisibility(),
+        }
+      })
+      .catch(() => null)
+    throw new Error(
+      'No playable main video before toolbar activation. Player checks ' + JSON.stringify(summary),
+      { cause: error },
+    )
+  }
+}
+
 // Only in fresh temporary test profiles connected via Playwright's private pipe.
 // This invokes the actual toolbar gesture. It does not inject site permissions.
 export async function triggerAction(page: Page, worker: Worker) {
