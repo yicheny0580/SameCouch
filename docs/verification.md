@@ -27,8 +27,9 @@ The [two-profile membership test](../e2e/membership.spec.ts) runs in the browser
 
 ### Reproduce a tab or playback report
 
-Run `pnpm test:e2e selection.spec.ts together.spec.ts browsing.spec.ts membership.spec.ts`. These cases also run in the required Chromium job on every PR.
+Run `pnpm test:e2e native.spec.ts selection.spec.ts together.spec.ts browsing.spec.ts membership.spec.ts`. These cases also run in the required Chromium job on every PR.
 
+- [Native panel](../e2e/native.spec.ts) switches tabs in **Choose video**, checks focus after each switch, presses Escape and verifies that play still controls the original video. A popup tied to a fixed tab can miss focus loss when Chrome changes the active tab.
 - [Player choice](../e2e/selection.spec.ts) closes a solo video at 1:14, opens another origin at 0:12 and verifies the visible title, timeline and next skip. It also exercises real video elements, duplicate URLs, selection by keyboard, removing a chosen player and a guest using another cut in a locked room.
 - [Two viewers](../e2e/together.spec.ts) covers joining during play, global pause, host-only control, leaving, switching the shared video and closing a tab in both Couch mode settings. It measures the real missing-player wait. [Session tests](../apps/extension/src/offscreen/session.test.ts) check the timing boundaries with a virtual clock.
 - [Host browsing](../e2e/browsing.spec.ts) checks a late join, private previews, repeated refreshes, opt-in and opt-out, different clocks, guest tab closure, superseded slow players and an explicit switch mid-series. [Restart](../e2e/restart.spec.ts) checks that the choice survives offscreen recovery.

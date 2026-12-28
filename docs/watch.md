@@ -30,7 +30,7 @@ The inviter chooses **Code → Create one-time code**. The guest enters it under
 
 Use **Choose video** at the top of the panel. Expand a tab to see its players. If a tab is missing, click SameCouch in that tab’s toolbar. Chrome only exposes the titles of pages the extension can access.
 
-The picker shows playback status, time, duration, player dimensions and site. Hover or keyboard-focus a row to outline the player on the page. Select a row to use it. Press Escape to cancel. On a page with several plausible players, SameCouch asks you to pick one.
+The picker shows playback status, time, duration, player dimensions and site. Hover over a row or focus it with the keyboard to outline the player on the page. Select a row to use it. To keep your current player, click **Cancel** or press Escape with the picker focused. On a page with several plausible players, SameCouch asks you to pick one.
 
 - **Share with room** changes the video for everyone. The new video keeps its own position and paused or playing state.
 - **Sync my copy** changes only your player. It follows the room clock, which is useful for another site or a different cut. The heading names your video. If the room uses another source, **Room timeline** identifies it.

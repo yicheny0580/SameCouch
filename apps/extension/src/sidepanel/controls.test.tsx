@@ -7,6 +7,7 @@ import type { Intent, SessionView } from '../shared'
 import { Welcome } from './welcome'
 import { Watch, Settings, Alignment } from './watch'
 import { Attachment } from './source'
+import { Picker } from './picker'
 import { Chat, People, Invite } from './social'
 import { formatTime } from './api'
 
@@ -198,6 +199,30 @@ describe('panel controls', () => {
     expect(await screen.findByRole('button', { name: /Movie.*Tab 3/ })).toBeTruthy()
     expect(screen.queryByText('No access')).toBeNull()
     expect(screen.queryByText('Join room')).toBeNull()
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('updates accessible tabs on a toolbar grant without replacing the focused tab button', async () => {
+    const first = { id: 10, title: 'Original', url: media.mediaUrl, index: 0 }
+    const second = { id: 12, title: 'New site', url: 'https://movie.example/other', index: 1 }
+    tabs.mockResolvedValue([first, { id: 12, index: 1 }])
+    const props = {
+      session: sample(),
+      run,
+      share: true,
+      change: vi.fn(),
+      close: vi.fn(),
+      canSwitch: false,
+    }
+    const view = render(<Picker {...props} />)
+    const original = await screen.findByRole('button', { name: /Original/ })
+    original.focus()
+    expect(screen.queryByText('New site')).toBeNull()
+
+    tabs.mockResolvedValue([first, second])
+    view.rerender(<Picker {...props} activePage={second.url} />)
+    await screen.findByText('New site')
+    expect(document.activeElement).toBe(original)
     expect(run).not.toHaveBeenCalled()
   })
 

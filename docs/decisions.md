@@ -56,6 +56,8 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D194–D195](decisions/08-video-selection.md#shipping-the-new-controls) cover release numbering and how we check the privacy notice.
 
+[D196](decisions/08-video-selection.md#keyboard-focus-in-the-picker) covers keyboard focus while changing tabs and why the test uses Chrome’s native panel.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.

@@ -26,14 +26,25 @@ async function availableTabs(): Promise<TabChoice[]> {
 }
 
 type PickerProps = Controls & {
+  activePage?: string
   share: boolean
   change: (share: boolean) => void
   canSwitch: boolean
   close: () => void
 }
 
-export function Picker({ session: s, run, share, change, canSwitch, close }: PickerProps) {
+export function Picker({
+  session: s,
+  run,
+  activePage,
+  share,
+  change,
+  canSwitch,
+  close,
+}: PickerProps) {
   const [tabs, show] = useState<TabChoice[]>([])
+  // An activeTab grant can reveal a new page. Refresh the list without
+  // remounting the button the viewer just used to switch tabs.
   useEffect(() => {
     let request = 0
     function refresh() {
@@ -55,7 +66,7 @@ export function Picker({ session: s, run, share, change, canSwitch, close }: Pic
       chrome.tabs.onUpdated.removeListener(updated)
       chrome.tabs.onMoved.removeListener(refresh)
     }
-  }, [s.scanTab])
+  }, [s.scanTab, activePage])
   const expanded = s.picking ? s.scanTab : undefined
   const list = tabs.toSorted((a, b) => Number(b.tabId === expanded) - Number(a.tabId === expanded))
   return (

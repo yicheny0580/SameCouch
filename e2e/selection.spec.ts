@@ -91,6 +91,7 @@ test('choose a tab, preview two equal videos and control only the chosen one', a
   expect(await position(movie(other))).toBe(0)
   await panel.keyboard.press('Escape')
   await expect(tabs).toBeHidden()
+  await expect(choose).toBeFocused()
   await expect.poll(() => alternate.evaluate((el) => el.getAnimations().length)).toBe(0)
   await expect(panel.getByRole('heading', { name: /Basic player/ })).toBeVisible()
 

@@ -3,6 +3,43 @@ import { baseURL, launchProfile, triggerAction, waitForServices } from './chromi
 import { movie, position } from './friends'
 import { nativePanel } from './native-panel'
 
+test('switching tabs in Choose video keeps keyboard focus and Escape returns to the trigger', async ({
+  headless,
+}) => {
+  await waitForServices()
+  const profile = await launchProfile(headless, undefined, true)
+  try {
+    const worker = profile.serviceWorkers()[0] ?? (await profile.waitForEvent('serviceworker'))
+    const first = profile.pages()[0] ?? (await profile.newPage())
+    await first.goto(baseURL + '/basic')
+    const second = await profile.newPage()
+    await second.goto(baseURL + '/strict-csp')
+    for (const tab of [first, second]) await expect(movie(tab)).toHaveJSProperty('readyState', 4)
+    await first.bringToFront()
+    await triggerAction(first, worker)
+    const browser = profile.browser()
+    if (!browser) throw new Error('Chromium is unavailable')
+    const panel = await nativePanel(await browser.newBrowserCDPSession(), worker.url())
+    await panel.click('create-share')
+    await expect.poll(() => panel.visible('attached')).toBe(true)
+    await panel.click('choose')
+    await expect.poll(panel.pickerState).toMatchObject({ tabs: 2, players: 1 })
+    for (const tab of [second, first, second]) {
+      await panel.click('other-tab')
+      await expect.poll(() => tab.evaluate(() => document.visibilityState)).toBe('visible')
+      await expect.poll(panel.pickerState).toMatchObject({ tabs: 2, players: 1, tabFocused: true })
+    }
+    await panel.escape()
+    await expect.poll(panel.pickerState).toMatchObject({ tabs: 0, triggerFocused: true })
+    await panel.click('play')
+    await expect.poll(() => position(movie(first))).toBeGreaterThan(0.5)
+    expect(await position(movie(second))).toBe(0)
+    await panel.click('leave')
+  } finally {
+    await profile.close()
+  }
+})
+
 test('the native panel follows explicit handoff to the active tab and leaves the old player paused', async ({
   headless,
 }) => {

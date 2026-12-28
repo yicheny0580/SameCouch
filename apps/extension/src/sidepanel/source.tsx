@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, MonitorPlay, Unplug } from 'lucide-react'
 import { active, canControl } from '@samecouch/sync-core/room'
 import { keyFor, type SessionView } from '../shared'
@@ -43,6 +43,7 @@ function useActiveTab() {
 }
 
 export function Attachment({ session: s, run }: Controls) {
+  const chooseButton = useRef<HTMLButtonElement>(null)
   const [manual, setManual] = useState(false)
   const [mode, setMode] = useState<boolean>()
   const [warning, setWarning] = useState('')
@@ -113,6 +114,7 @@ export function Attachment({ session: s, run }: Controls) {
     setManual(false)
     setWarning('')
     run({ action: 'cancel-scan' })
+    chooseButton.current?.focus()
   }
   const canStart = canChoose && !s.opening && (!selected || different)
   const busy = !canPlay || s.searching || s.sharing
@@ -220,6 +222,7 @@ export function Attachment({ session: s, run }: Controls) {
           <button
             className={picker ? 'quiet' : 'button outline'}
             data-testid="choose"
+            ref={chooseButton}
             aria-expanded={picker}
             disabled={!picker && (!canPlay || s.sharing || (!anchor && !allowed))}
             onClick={() => (picker ? cancel() : void start(true, share || preferNew))}
@@ -253,7 +256,7 @@ export function Attachment({ session: s, run }: Controls) {
       )}
       {picker && (
         <Picker
-          key={tab?.page}
+          activePage={tab?.page}
           session={s}
           run={run}
           share={allowed && (mode ?? (share || preferNew))}
