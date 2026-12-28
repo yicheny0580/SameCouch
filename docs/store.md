@@ -46,6 +46,10 @@ To enable automated **updates** after the first Store publication, create a main
 4. Verify the dashboard still says **Unlisted**, review disclosures, check reviewer access and complete the signed-in smoke test. The [status API](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/fetchStatus) does not report listing visibility. Explicitly select **Submit for staged review** in the manual run. The job rejects a pending submission, warning, takedown or non-increasing version. It uploads the exact attested ZIP and requests [staged review](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/publish). Approval holds the update for a separate publisher decision in the dashboard.
 5. On an asynchronous upload, timeout or unexpected response, inspect the draft and review state in the dashboard before making another change. The workflow never cancels an existing submission, skips review, changes visibility or requests immediate distribution.
 
+## Before releasing Follow host
+
+The public 0.1.4 package predates this switch. Before shipping a package with it, update the [privacy notice](../apps/web/privacy.html) and verify it on the hosted site. Explain that guests can opt in for one room to open videos the host explicitly shares in the connected tab. The choice stays in the browser session. Opening a video visits that site using the guest’s own account and permissions. Keep **Follow this series** and optional site access separate in the disclosure. Test each setting independently.
+
 ## After approval
 
 If staged, the publisher must release the approved update. When review is complete, [revoke the unused link or remove the reviewer](access.md#chrome-web-store-reviewer).

@@ -14,7 +14,7 @@ A sign-in lasts up to 24 hours across rooms. A room link contains the key to tha
 
 ## Start a room
 
-These steps describe the build from `main`. In the published **0.1.4** build, use **Create room** followed by **Share current video**. Its manual picker is the scan icon. After opening a shared link in that version, attach your video separately.
+These steps describe the build from `main`. In the published **0.1.4** build, use **Create room** followed by **Share current video**. Its manual picker is the scan icon. That build has no **Follow host** switch. After opening a shared link in that version, attach your video separately.
 
 **Host.** Check the video’s page title and address. Open SameCouch from that tab, enter a nickname and choose **Create room and share video**. Choose **Copy invite** and send the whole link privately. If you want to pick the video later, choose **Create empty room**.
 
@@ -35,6 +35,20 @@ The picker shows playback status, time, duration, player dimensions and site. Ho
 - **Share with room** changes the video for everyone. The new video keeps its own position and paused or playing state.
 - **Sync my copy** changes only your player. It follows the room clock, which is useful for another site or a different cut. The heading names your video. If the room uses another source, **Room timeline** identifies it.
 
+## When the host changes videos
+
+Play, pause and seek already sync once you connect a player. **Follow host** controls what opens when the host shares a different video.
+
+1. **Guest** — Connect a video. To switch automatically, turn on **Follow host** under your player. It starts off. Your choice lasts for this room until you switch it off or leave.
+2. **Host** — Try links, refresh or go back. Your previews stay private. When you decide, click **Share new video**. If you opened a separate tab, click **Share current video** there. The new video keeps its own position and play state.
+3. **Guest** — With **Follow host** on, a recognized video opens in the connected tab. With it off, your old player pauses and stays on its page. Check the site above **Open and sync** and click to open it, or use **Choose video** for your own copy.
+
+If you are browsing in the host’s connected tab, **Couch mode** gives the player two seconds to recover. Then the guest sees **Waiting for** your name. After another 30 seconds the old video resumes if it was playing. Another preview or refresh does not restart that wait. A deliberate pause stays paused. Browse in a separate tab to keep the original playing uninterrupted.
+
+Automatic switching recognizes YouTube, Bilibili, Kubb and matching player paths on the same HTTPS site. Chrome may need one click on the SameCouch toolbar icon after a site change. If the guest closed their player, navigated away or the link is unfamiliar, use **Open and sync**. SameCouch does not reopen a closed tab on its own. If several players look alike, choose one.
+
+**Follow this series** is separate. It can suggest the next episode when a player finishes. To switch immediately while previewing a numbered episode, the host can choose **Share new video** instead of waiting for agreement.
+
 ## Try it with a friend
 
 Use two profiles or two computers. Start with the default settings. **Host-only controls** determines who can control playback. **Couch mode** determines whether people wait through interruptions.
@@ -49,7 +63,7 @@ Use two profiles or two computers. Start with the default settings. **Host-only 
 | Turn off **Couch mode**, then close a video tab     | The other person keeps watching. Reconnecting catches up to the new position. Deliberate pauses still apply to both.                                                                                             |
 | Select **Leave room**                               | The remaining viewer can keep watching. If the host leaves, shared controls return immediately.                                                                                                                  |
 | Reach the end of a shorter copy                     | Someone with a longer cut can finish it. Advancing together requires agreement on the next episode.                                                                                                              |
-| Share another video                                 | The old player pauses. The guest can choose **Open and sync** or use their own copy. The guest’s tab stays on its original page until they choose what to open.                                                  |
+| Share another video                                 | With **Follow host** off, the guest sees **Open and sync**. Turn it on with a player connected and try again. A supported video switches in the same tab.                                                        |
 
 ## While watching
 
@@ -59,7 +73,7 @@ Use two profiles or two computers. Start with the default settings. **Host-only 
 | Let others keep playing | Turn **Couch mode** off for solo catch-up. This changes the setting for the whole room.                                                                                                                                                                                |
 | Change only your player | Open another copy of this episode, click the toolbar icon and choose **Sync my copy**. **Detach** lets you stay in the room without a player.                                                                                                                          |
 | Change the shared video | Click SameCouch on the new tab and choose **Share current video** or **Share new video**. On the same page, use **Choose video** and select **Share with room**.                                                                                                       |
-| Follow a series         | Each viewer can enable **Follow this series** to share the next title and link. A recognized next episode waits for everyone to finish or agree. Confirm ambiguous matches. **Player settings → Allow auto-follow on…** grants browser access to that site separately. |
+| Follow a series         | Each viewer can enable **Follow this series** to share the next title and link. A recognized next episode waits for everyone to finish or agree. Confirm ambiguous matches. **Player settings → Allow site access on…** grants browser access to that site separately. |
 | End your participation  | **Leave room** clears this room from your profile. Closing a tab or the panel keeps you in the room. [Sign out](access.md#sign-in) ends your account session in this profile.                                                                                          |
 
 ### Different intros and ads
@@ -70,7 +84,7 @@ If the same scene is at **02:15** in your video and **02:00** for the room, clic
 
 ## What friends receive
 
-Other participants see your nickname, playback status, messages and reactions. Sharing a video sends the page title, a cleaned link and playback details. A title or link can still reveal private information. **Follow this series** can share the next episode automatically.
+Other participants see your nickname, playback status, messages and reactions. Sharing a video sends the page title, a cleaned link and playback details. A title or link can still reveal private information. **Follow this series** can share the next episode automatically. Your **Follow host** setting stays in your browser. Opening a shared video contacts that site using your own browser session.
 
 Your Google email stays out of room messages. The service owner can see it in Members. The extension never streams your screen, video or microphone. Use Chrome’s extension settings to remove optional site permissions. Open **Privacy** from the extension's welcome screen for the full notice.
 

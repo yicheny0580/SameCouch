@@ -36,12 +36,13 @@ function sample(): SessionView {
     picking: false,
     sharing: false,
     opening: false,
-    canReopen: true,
+    reopenHost: 'www.youtube.com',
     invite: 'private',
     offset: 0,
     manualAd: false,
     aligning: false,
     follow: false,
+    followHost: false,
     precise: false,
     waiting: false,
     chat: [],
@@ -85,6 +86,67 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 describe('panel controls', () => {
+  it.each(['ready', 'missing', 'away'] as const)(
+    'promotes a new share for the host while browsing (%s)',
+    async (presence) => {
+      const s = sample()
+      s.presence = presence
+      s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: false }
+      tabs.mockResolvedValue([{ id: 11, url: 'https://movie.example/new' }])
+      render(<Attachment session={s} run={run} />)
+      await waitFor(() =>
+        expect(document.querySelector('.attachment .primary')?.textContent).toBe('Share new video'),
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Share new video' }))
+      await waitFor(() =>
+        expect(run).toHaveBeenCalledExactlyOnceWith({
+          action: 'share',
+          episode: s.room.episode,
+          tabId: 11,
+          page: 'web:https://movie.example/new',
+        }),
+      )
+    },
+  )
+
+  it.each([true, false])(
+    'promotes opening a new room video while looking at the old tab, host %s',
+    async (host) => {
+      const s = sample()
+      s.host = host
+      s.presence = 'waiting'
+      s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: !host }
+      tabs.mockResolvedValue([{ id: 11, url: 'https://movie.example/old' }])
+      render(<Attachment session={s} run={run} />)
+      await waitFor(() =>
+        expect(document.querySelector('.attachment .primary')?.textContent).toBe('Open and sync'),
+      )
+      expect(screen.getByText('www.youtube.com')).toBeTruthy()
+      expect(screen.getByTestId('share').classList.contains('primary')).toBe(false)
+      fireEvent.click(screen.getByTestId('reopen'))
+      expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'reopen' })
+    },
+  )
+
+  it('keeps a guest on the right video one click from attaching it', async () => {
+    const s = sample()
+    s.host = false
+    s.presence = 'waiting'
+    s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: true }
+    render(<Attachment session={s} run={run} />)
+    const button = screen.getByRole('button', { name: 'Attach my video' })
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBeFalsy())
+    expect(button.classList.contains('primary')).toBe(true)
+    fireEvent.click(button)
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledExactlyOnceWith({
+        action: 'attach',
+        tabId: 10,
+        page: media.mediaId,
+      }),
+    )
+  })
+
   it('retires the closed player immediately, keeping a visible picker and a one-click share', async () => {
     const s = sample()
     render(
@@ -146,7 +208,7 @@ describe('panel controls', () => {
     s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: true }
     s.scanTab = 11
     s.opening = true
-    s.notice = 'Click SameCouch in the new tab’s toolbar to sync.'
+    s.notice = 'Click SameCouch in the video tab’s toolbar to sync.'
     render(<Attachment session={s} run={run} />)
     expect(await screen.findByText(/toolbar/i)).toBeTruthy()
     expect(screen.queryByTestId('reopen')).toBeNull()

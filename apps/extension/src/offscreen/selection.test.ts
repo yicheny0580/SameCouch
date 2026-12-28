@@ -307,6 +307,18 @@ describe('player discovery and consent', () => {
 })
 
 describe('bounded tab discovery', () => {
+  it('asks instead of following a different embedded video on a matching page', () => {
+    const { selection, report, effects } = setup()
+    selection.waitForPage(top.tabId, 'web:' + episode, 'follow-host')
+    selection.page(top.tabId, 'visible', episode)
+    report(iframe, [{ ...movie, mediaId: 'yt:abcdefghijk' }])
+    vi.advanceTimersByTime(300)
+    expect(selection.picking).toBe(true)
+    expect(selection.following).toBeUndefined()
+    expect(effects.attached).not.toHaveBeenCalled()
+    expect(effects.share).not.toHaveBeenCalled()
+  })
+
   it('opens only the requested page and waits for the browser grant before discovering a player', () => {
     const { selection, effects, report, selected } = setup()
     selection.waitForPage(top.tabId, 'web:' + episode)

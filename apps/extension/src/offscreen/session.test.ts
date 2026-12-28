@@ -166,7 +166,182 @@ function setup() {
   return { session, route, episode, leave, report, tick, peer, proposed }
 }
 
+describe('following explicit host shares', () => {
+  function guest() {
+    const host = setup()
+    host.peer()
+    const snapshot = host.session.room
+    const route = vi.fn<(message: RouterMessage) => void>()
+    const member = { ...credentials, host: false, peerId: friend }
+    const effects = { route, claim: () => true, leave: vi.fn(), changed: vi.fn() }
+    const session = new Session(member, 'Ben', effects)
+    const client = simulated(session)
+    client.seq = snapshot.rev
+    client.callbacks.onPeers([owner, friend])
+    client.callbacks.onStatus('online')
+    client.callbacks.onMessage({
+      from: owner,
+      host: true,
+      seq: ++client.seq,
+      time: Date.now(),
+      replay: false,
+      data: { type: 'snapshot', token: client.requestToken!, room: snapshot },
+    })
+    client.sent.length = 0
+    session.selection.bind(video)
+    function share(from = owner, destination = next) {
+      client.deliver(
+        {
+          kind: 'media',
+          episode: session.room.episode,
+          position: 12,
+          playing: true,
+          rate: 1,
+          media: {
+            mediaId: 'web:' + destination,
+            mediaUrl: destination,
+            duration: 204,
+            title: 'New video',
+          },
+        },
+        from,
+      )
+    }
+    const changes = () => route.mock.calls.flatMap(([m]) => (m.type === 'follow-host' ? [m] : []))
+    return { session, effects, member, client, share, changes }
+  }
+
+  it('is a local opt-in for one guest session, distinct from sharing the next episode', async () => {
+    const { session, member, effects, client, share, changes } = guest()
+    expect(session.view().followHost).toBe(false)
+    await session.action({ action: 'follow-host', on: true })
+    expect(session.view().follow).toBe(false)
+    expect(client.sent).toHaveLength(0)
+    const saved = session.save()
+    expect(saved.room).not.toHaveProperty('followHost')
+    expect(new Session(member, 'Ben', effects, saved).view().followHost).toBe(true)
+    expect(new Session(member, 'Ben', effects).view().followHost).toBe(false)
+    share()
+    expect(changes()).toEqual([
+      {
+        to: 'router',
+        type: 'follow-host',
+        roomId: 'one',
+        tabId: 2,
+        previous: page,
+        mediaId: 'web:' + next,
+        episode: session.room.episode,
+      },
+    ])
+    expect(session.view().opening).toBe(true)
+    await session.action({ action: 'follow-host', on: false })
+    session.handle({ type: 'tab', tabId: 2, event: 'visible', page: next })
+    expect(session.view().scanTab).toBeUndefined()
+    expect(session.view().opening).toBe(false)
+  })
+
+  it.each([
+    'default',
+    'series',
+    'guest',
+    'closed',
+    'discarded',
+    'reloading',
+    'moved',
+    'detached',
+    'picker',
+    'stale',
+    'replay',
+  ] as const)('does not navigate for %s', async (reason) => {
+    const { session, client, share, changes } = guest()
+    if (reason === 'series') await session.action({ action: 'follow', on: true })
+    else if (reason !== 'default') await session.action({ action: 'follow-host', on: true })
+    let from = owner
+    if (reason === 'guest') {
+      from = 'C'.repeat(22)
+      client.callbacks.onPeers([owner, friend, from])
+      client.deliver({ kind: 'hello', name: 'Ana' }, from)
+    }
+    if (reason === 'closed' || reason === 'discarded' || reason === 'reloading')
+      session.handle({ type: 'tab', tabId: 2, event: reason })
+    if (reason === 'moved')
+      session.handle({ type: 'tab', tabId: 2, event: 'visible', page: 'https://other.example/' })
+    if (reason === 'detached') await session.action({ action: 'detach' })
+    if (reason === 'picker') await session.action({ action: 'pick', tabId: 4 })
+    if (reason === 'replay' || reason === 'stale') {
+      client.callbacks.onMessage({
+        from: owner,
+        host: true,
+        seq: ++client.seq,
+        time: Date.now(),
+        replay: reason === 'replay',
+        data: {
+          type: 'op',
+          id: crypto.randomUUID(),
+          op: {
+            kind: 'media',
+            episode: reason === 'stale' ? 0 : session.room.episode,
+            media: { mediaId: 'web:' + next, mediaUrl: next, duration: 204, title: 'Old' },
+            position: 3,
+            rate: 1,
+            playing: true,
+          },
+        },
+      })
+      expect(session.view().selected?.page).toBe(page)
+    } else share(from)
+    expect(changes()).toEqual([])
+  })
+
+  it('keeps only the latest destination and ignores an obsolete failure', async () => {
+    const { session, share, changes } = guest()
+    await session.action({ action: 'follow-host', on: true })
+    share()
+    const episode = session.room.episode
+    session.handle({ type: 'tab', tabId: 2, event: 'visible', page: next })
+    share(owner, 'https://video.example/episode/3')
+    expect(changes()).toHaveLength(2)
+    const failure = { type: 'follow-failed', roomId: session.id, tabId: 2, episode } as const
+    session.handle(failure)
+    expect(session.view().opening).toBe(true)
+    session.handle({ ...failure, episode: session.room.episode })
+    expect(session.view().opening).toBe(false)
+    expect(session.view().reopenHost).toBe('video.example')
+  })
+})
+
 describe('room-to-player coordination', () => {
+  it('does not restart the two-second grace or thirty-second wait when the host previews and refreshes', () => {
+    const { session, peer, tick, episode } = setup()
+    peer()
+    function browse(path: string) {
+      session.handle({ type: 'tab', tabId: video.tabId, event: 'reloading' })
+      session.handle({
+        type: 'tab',
+        tabId: video.tabId,
+        event: 'visible',
+        page: 'https://watch.example/' + path,
+      })
+    }
+    browse('first')
+    tick(1800)
+    browse('second')
+    tick(200)
+    expect(session.room.anchor?.playing).toBe(true)
+    tick(1)
+    expect(session.self?.state).toBe('missing')
+    expect(session.room.anchor?.playing).toBe(false)
+    tick(15_000)
+    browse('second')
+    tick(14_998)
+    browse('third')
+    expect(session.room.anchor?.playing).toBe(false)
+    tick(2)
+    expect(session.self?.state).toBe('away')
+    expect(session.room.episode).toBe(episode)
+    expect(session.room.anchor).toMatchObject({ mediaId: video.mediaId, playing: true })
+  })
+
   it('closes the picker without restarting the room when the checked player is selected again', async () => {
     const { session, episode, peer } = setup()
     peer()

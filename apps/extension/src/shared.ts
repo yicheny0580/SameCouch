@@ -38,6 +38,7 @@ export interface Resume {
   recoverySince?: number
   offset: number
   follow: boolean
+  followHost?: boolean
   precise?: boolean
   chat: ChatItem[]
   updated: number
@@ -76,7 +77,7 @@ export type Intent =
   | { action: 'rate' | 'seek' | 'offset'; value: number }
   | { action: 'set-offset'; value: number; generation: number; episode: number }
   | { action: 'skip'; value: -10 | 10 }
-  | { action: 'couch' | 'lock' | 'follow' | 'precise'; on: boolean }
+  | { action: 'couch' | 'lock' | 'follow' | 'follow-host' | 'precise'; on: boolean }
   | { action: 'chat' | 'reaction' | 'name'; value: string }
 export interface PanelMessage {
   to: 'sw'
@@ -88,6 +89,7 @@ export type Input =
   | PanelMessage
   | { type: 'access-ready' }
   | { type: 'opened'; roomId: string; request: string; tabId?: number }
+  | { type: 'follow-failed'; roomId: string; episode: number; tabId: number }
   | { type: 'restore'; sessions: Resume[] }
   | {
       type: 'tab'
@@ -133,8 +135,9 @@ export interface SessionView {
   manualAd: boolean
   aligning: boolean
   follow: boolean
+  followHost: boolean
   precise: boolean
-  canReopen: boolean
+  reopenHost?: string
   proposed?: Media
   alternative?: Media
   confirmedNext?: boolean
@@ -156,6 +159,15 @@ export type RouterMessage =
   | { to: 'router'; type: 'inject'; tabId: number; roomId: string }
   | { to: 'router'; type: 'open'; url: string; roomId: string; request: string }
   | { to: 'router'; type: 'advance'; tabId: number; previous: string; url: string; roomId: string }
+  | {
+      to: 'router'
+      type: 'follow-host'
+      tabId: number
+      previous: string
+      mediaId: string
+      roomId: string
+      episode: number
+    }
   | { to: 'router'; type: 'driver'; source: FrameAddress; message: DriverMessage }
   | { to: 'router'; type: 'discovery'; tabId: number; action: 'release' | 'observe' }
 export type Output = PanelState | RouterMessage

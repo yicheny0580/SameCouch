@@ -4,6 +4,12 @@
 
 The live suite asks whether two fresh browsers can play, control and recover a real video. It uses a **local relay**. An [authenticated production check](operations.md#two-profile-playback) tests a different boundary. Test results depend on the site, account, region, media availability and browser.
 
+## Following the host on 28 December 2026 (UTC)
+
+**Development build · Chromium 161.0.8219.4 on macOS.** Two temporary profiles played YouTube. The guest enabled **Follow host**. The host opened and refreshed Bilibili without sharing. The guest stayed on YouTube. When the host explicitly shared Kubb, the guest’s existing tab opened it. Clicking the toolbar icon once granted access. The guest then paused both players.
+
+The [cross-site test](../e2e/watch.live.ts) measured a median gap of 8.5 ms over 43 matched YouTube frames and 102.6 ms over 45 Kubb frames in one run. An earlier trial starting both viewers on Bilibili stalled on the guest’s player before switching could be tested. The cause was unresolved. The passing run used Bilibili only as a preview. All these windows used a local relay and one machine.
+
 ## Video selection on 28 December 2026 (UTC)
 
 **Development build · Chromium 161.0.8219.4 on macOS.** In a fresh profile, the [cross-site case](../e2e/watch.live.ts) shared Bilibili, set the room to 0:42, closed the tab and checked that the panel removed its playback section. After one share on Kubb, the room used Kubb’s own title, duration and position. A ten-second skip moved the decoded Kubb video. The case passed in four runs using public sample pages.
@@ -58,6 +64,7 @@ pnpm bootstrap
 pnpm smoke:live
 pnpm smoke:live --grep Bilibili
 pnpm smoke:live --grep 'Bilibili to Kubb'
+pnpm smoke:live --grep 'Follow host'
 pnpm smoke:live --grep 'Google DAI'
 pnpm smoke:live --grep 'YouTube buffered'
 ```

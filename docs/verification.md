@@ -27,15 +27,16 @@ The [two-profile membership test](../e2e/membership.spec.ts) runs in the browser
 
 ### Reproduce a tab or playback report
 
-Run `pnpm test:e2e selection.spec.ts together.spec.ts membership.spec.ts`. These cases also run in the required Chromium job on every PR.
+Run `pnpm test:e2e selection.spec.ts together.spec.ts browsing.spec.ts membership.spec.ts`. These cases also run in the required Chromium job on every PR.
 
 - [Player choice](../e2e/selection.spec.ts) closes a solo video at 1:14, opens another origin at 0:12 and verifies the visible title, timeline and next skip. It also exercises real video elements, duplicate URLs, selection by keyboard, removing a chosen player and a guest using another cut in a locked room.
 - [Two viewers](../e2e/together.spec.ts) covers joining during play, global pause, host-only control, leaving, switching the shared video and closing a tab in both Couch mode settings. It measures the real missing-player wait. [Session tests](../apps/extension/src/offscreen/session.test.ts) check the timing boundaries with a virtual clock.
-- For real pages, run `pnpm smoke:live --grep 'Bilibili to Kubb'`. This uses disposable local sessions. See [live results and limits](live-sites.md).
+- [Host browsing](../e2e/browsing.spec.ts) checks a late join, private previews, repeated refreshes, opt-in and opt-out, different clocks, guest tab closure, superseded slow players and an explicit switch mid-series. [Restart](../e2e/restart.spec.ts) checks that the choice survives offscreen recovery.
+- For real pages, run `pnpm smoke:live --grep 'Bilibili to Kubb|Follow host'`. This uses disposable local sessions. See [live results and limits](live-sites.md).
 
 ## Requirements and evidence
 
-The IDs are stable across revisions. R01–R19 cover the original brief, R20–R22 cover interruptions and episode changes, and R23–R24 cover the added hosted accounts. The [original line references](history/verification.md#original-brief-references) are retained for comparison. Pick a section or search for an ID.
+The IDs are stable across revisions. R01–R19 cover the original brief, R20–R22 cover interruptions and episode changes, R23–R24 cover the hosted accounts and R25 covers following the host. The [original line references](history/verification.md#original-brief-references) are retained for comparison. Pick a section or search for an ID.
 
 [Workspace and tools](#workspace-and-test-tools) · [Browser and sites](#browser-and-site-adapters) · [Controls and recovery](#room-controls-and-recovery) · [Relay and access](#relay-invitations-and-access)
 
@@ -72,6 +73,7 @@ The IDs are stable across revisions. R01–R19 cover the original brief, R20–R
 | **R20** Everyday tab recovery    | [Continuity](../e2e/continuity.spec.ts) exercises two independent rooms in one profile, unique tab ownership, private drafts, duplicate invites and actual Chrome discard. [Both viewers closing every video and panel](../e2e/cleanup.spec.ts) tests a pause and later explicit resume without surprise tab creation. [Restart](../e2e/restart.spec.ts) closes the offscreen context. Tests cover tab close, restoration, transfer, canceled discovery, late controls, socket churn and stale selections. | Headless Chrome sometimes requires a reload of a discarded tab after activation. The test verifies `document.wasDiscarded`. |
 | **R21** Episode agreement        | [Session cases](../apps/extension/src/offscreen/session.test.ts) check proposal timing and consent withdrawal. Reducer tests check disagreement, longer credits and rewinding. Chromium covers both automatic and mixed-consent advancement. A [live multipart test](live-sites.md) exercised Bilibili's own next-part navigation.                                                                                                                                                                         | A site can start the next video before the extension can stage it. Ambiguous episodes require a choice.                     |
 | **R22** Full episode transitions | The optional [full episode test](../e2e/soak.spec.ts) checks nine frame windows with both panels closed until episode three. The [two-episode journey](../e2e/continuity.spec.ts) combines two viewers, a one-second offset, a locked room, chat before and after, early finish, manual confirmation, offset reset and measured playback convergence.                                                                                                                                                      | Repeat across two physical machines after provisioned release.                                                              |
+| **R25** Optional host following  | [Browser cases](../e2e/browsing.spec.ts) cover private previews, opt-in, opt-out, same-tab switching, a slow player and closed tabs. [Local sessions](../apps/extension/src/offscreen/session.test.ts) reject stale, replayed and guest changes. [Chrome routing](../apps/extension/src/background/driver.test.ts) checks destinations and tab ownership. [The packaged preview](../e2e/membership.spec.ts) tests same-origin reuse and a refused cross-site transition in native panels.                  | A new site may need a toolbar click. Repeat [the live test](live-sites.md#run-again) on relevant sites.                     |
 
 ### Relay, invitations and access
 

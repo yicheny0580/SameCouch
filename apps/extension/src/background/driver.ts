@@ -4,6 +4,28 @@ import type { Input, RouterMessage } from '../shared'
 import { shareLink, successor } from '../offscreen/media'
 import { canonicalMediaId } from '@samecouch/protocol'
 
+declare const SAMECOUCH_LOCAL: boolean
+
+/** A shared link may be safe to show yet inappropriate to visit without a click.
+ * Derive the destination from a video identity, never from a peer's mediaUrl. */
+function followLink(previous: string, mediaId: string) {
+  const link = shareLink(mediaId)
+  if (!link) return
+  if (mediaId.startsWith('yt:') || mediaId.startsWith('bili:')) return link
+  const url = new URL(link)
+  if (url.origin === 'https://www.kubb.tv' && /^\/play\/[\w-]+$/.test(url.pathname) && !url.search)
+    return link
+  const before = URL.parse(previous)
+  if (!before || before.origin !== url.origin) return
+  if (SAMECOUCH_LOCAL && url.origin === 'http://localhost:4100') return link
+  // On other sites stay within the same HTTPS player route. An arbitrary
+  // same-site path (account settings, sign-out, etc.) still needs a click.
+  if (url.protocol !== 'https:') return
+  const player = /^(\/(?:[\w-]+\/)*(?:play|watch|videos?|episodes?|ep|part))(?:[/-][\w-]+)?$/i
+  const route = player.exec(url.pathname)?.[1]
+  if (route && route === player.exec(before.pathname)?.[1]) return link
+}
+
 const videoId = z.string().min(1).max(100)
 const seconds = z.number().nonnegative().max(1e8)
 const candidate = z.object({
@@ -139,6 +161,27 @@ export async function route(msg: RouterMessage, deliver: (input: Input) => Promi
       const loaded = await chrome.tabs.get(tab.id).catch(() => undefined)
       if (loaded?.url && !loaded.pendingUrl && loaded.status === 'complete')
         await deliver({ type: 'tab', tabId: tab.id, event: 'visible', page: loaded.url })
+      break
+    }
+    case 'follow-host': {
+      const { roomId, episode, tabId, mediaId, previous } = msg
+      const url = followLink(previous, mediaId)
+      const tab = url ? await chrome.tabs.get(tabId).catch(() => undefined) : undefined
+      if (url && tab?.url && !tab.pendingUrl && !tab.discarded && tab.status !== 'loading') {
+        const current = canonicalMediaId(tab.url)
+        if (current === mediaId) {
+          await deliver({ type: 'tab', tabId, event: 'visible', page: tab.url })
+          break
+        }
+        if (current && current === canonicalMediaId(previous)) {
+          const moved = await chrome.tabs.update(tabId, { url }).then(
+            () => true,
+            () => false,
+          )
+          if (moved) break
+        }
+      }
+      await deliver({ type: 'follow-failed', roomId, episode, tabId })
       break
     }
     case 'advance': {

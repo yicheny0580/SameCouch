@@ -174,6 +174,71 @@ async function advancePart(left: Page, right: Page, host: Page, guest: Page) {
   await host.getByTestId('leave').click()
 }
 
+test('Follow host · skip a Bilibili preview and switch from YouTube to Kubb in place', async ({
+  headless,
+}) => {
+  await waitForServices()
+  const contexts: BrowserContext[] = []
+  async function viewer(name: string, invite?: string) {
+    const context = await launchProfile(headless, undefined, true)
+    contexts.push(context)
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
+    const page = context.pages()[0] ?? (await context.newPage())
+    await page.setViewportSize({ width: 1280, height: 768 })
+    await openPublicPlayer(page, sites['YouTube buffered'])
+    await triggerAction(page, worker)
+    const { panel } = await connect(page, name, invite)
+    return { page, panel, worker, video: page.locator('video:visible').first() }
+  }
+  try {
+    const host = await viewer('Mia')
+    const guest = await viewer('Sam', await host.panel.getByTestId('invite').inputValue())
+    if (await host.panel.getByTestId('play').isVisible())
+      await host.panel.getByTestId('play').click()
+    await playingTogether(host.video, guest.video)
+    const follow = guest.panel.getByTestId('follow-host')
+    await follow.click()
+    await expect(follow).toBeChecked()
+    const count = guest.page.context().pages().length
+    // Keep only counts. A site can add private data to its redirects.
+    let changes = 0
+    let unexpected = 0
+    guest.page.on('framenavigated', (frame) => {
+      if (frame !== guest.page.mainFrame()) return
+      changes++
+      if (new URL(frame.url()).origin !== new URL(sites.Kubb).origin) unexpected++
+    })
+    await openPublicPlayer(host.page, sites['Bilibili autoplay'])
+    await expect(host.panel.getByTestId('attached')).toHaveCount(0)
+    await host.page.reload({ waitUntil: 'domcontentloaded' })
+    await openPublicPlayer(host.page, sites.Kubb)
+    await triggerAction(host.page, host.worker)
+    await host.video.evaluate((v: HTMLVideoElement) => v.pause())
+    const initial = await media(host.video)
+    await expect(guest.panel.getByTestId('attached')).toBeVisible()
+    expect(changes).toBe(0)
+    await expect(host.panel.getByTestId('share-new')).toHaveClass(/primary/)
+    await host.panel.getByTestId('share-new').click()
+    await guest.page.waitForURL((url) => url.origin === new URL(sites.Kubb).origin)
+    await expect(guest.panel.getByText(/video tab’s toolbar to sync/)).toBeVisible()
+    await triggerAction(guest.page, guest.worker)
+    await expect(guest.panel.getByTestId('attached')).toContainText('kubb.tv')
+    await pausedAt([host.video, guest.video], initial.time)
+    await host.panel.getByTestId('play').click()
+    await playingTogether(host.video, guest.video)
+    await guest.panel.getByTestId('pause').click()
+    await expect(host.video).toHaveJSProperty('paused', true)
+    await expect(follow).toBeChecked()
+    expect(changes).toBeGreaterThan(0)
+    expect(unexpected).toBe(0)
+    expect(guest.page.context().pages()).toHaveLength(count)
+    await host.panel.getByTestId('leave').click()
+    await guest.panel.getByTestId('leave').click()
+  } finally {
+    await Promise.allSettled(contexts.map((context) => context.close()))
+  }
+})
+
 test('Bilibili to Kubb · close the first tab and share the other site from its own clock', async ({
   headless,
 }) => {

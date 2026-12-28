@@ -104,7 +104,17 @@ test('one reviewer signs in twice and joins a room in two clean profiles', async
     ).toBe(1)
     const a = await viewer(first)
     const b = await viewer(second)
-    await a.page.goto(baseURL + '/basic')
+    // Serve the lab under a reserved HTTPS origin to exercise the packaged
+    // extension's real activeTab lifetime, with no local development grants.
+    const player = 'https://player.example.invalid'
+    for (const profile of profiles) {
+      await profile.route(player + '/**', async (route) => {
+        const { pathname, search } = new URL(route.request().url())
+        const response = await route.fetch({ url: baseURL + pathname + search })
+        await route.fulfill({ response })
+      })
+    }
+    await a.page.goto(player + '/watch/one')
     await triggerAction(a.page, a.worker)
     const host = await a.panel()
     await host.click('create')
@@ -119,7 +129,7 @@ test('one reviewer signs in twice and joins a room in two clean profiles', async
     await b.page.waitForFunction(() => !location.hash)
     const guest = await b.panel()
     await expect.poll(() => guest.visible('connected')).toBe(true)
-    await b.page.goto(baseURL + '/basic')
+    await b.page.goto(player + '/watch/one')
     await triggerAction(b.page, b.worker)
     const friend = await b.panel()
     await friend.click('share')
@@ -133,13 +143,24 @@ test('one reviewer signs in twice and joins a room in two clean profiles', async
           .evaluate((video) => (video as HTMLVideoElement).currentTime),
       )
       .toBeCloseTo(74, 1)
-    // This manifest has no loopback grants. A link is consent to open that
-    // episode, but cannot give SameCouch access to the newly created tab.
+    await friend.click('follow-host')
+    await a.page.goto(player + '/watch/two')
+    await expect(movie(a.page)).toHaveJSProperty('readyState', 4)
+    await expect(b.page).toHaveURL(player + '/watch/one')
+    await host.click('share-new')
+    await expect(b.page).toHaveURL(player + '/watch/two')
+    await expect.poll(() => friend.visible('attached')).toBe(true)
+    await a.page.getByTestId('fixture-seek').click()
+    await expect.poll(() => position(movie(b.page))).toBeCloseTo(74, 1)
+    // Following cannot authorize arbitrary destinations or grant site access.
+    // The loopback page still needs both an explicit open and a toolbar click.
     const next = await first.newPage()
     await next.goto(baseURL.replace('localhost', '127.0.0.1') + '/strict-csp')
     await triggerAction(next, a.worker)
     await host.click('share-new')
     await expect.poll(() => friend.visible('attached')).toBe(false)
+    await expect.poll(() => friend.visible('reopen')).toBe(true)
+    await expect(b.page).toHaveURL(player + '/watch/two')
     await next.getByTestId('fixture-seek').click()
     await expect.poll(() => position(movie(next))).toBeCloseTo(74, 1)
     const [opened] = await Promise.all([second.waitForEvent('page'), friend.click('reopen')])

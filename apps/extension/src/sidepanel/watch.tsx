@@ -37,7 +37,7 @@ function Playback({ session: s, run }: Controls) {
   const title = s.selected?.label || anchor.title || 'Shared video'
   const allowed = canControl(room, s.host) && s.connection === 'online'
   const waiting = holds(room)
-    .map((m) => m.name)
+    .map((m) => (m === room.members[s.me] ? 'you' : m.name))
     .join(', ')
   const viewers = Object.values(room.members).filter((m) => active(m.state))
   const finished = viewers.length > 0 && viewers.every((m) => m.state === 'ended')
@@ -233,7 +233,7 @@ export function Settings({ session: s, run }: Controls) {
           </Switch>
           {host && (
             <button className="link" onClick={() => void allow()}>
-              Allow auto-follow on {host.hostname}
+              Allow site access on {host.hostname}
             </button>
           )}
           {permission && <p>{permission}</p>}

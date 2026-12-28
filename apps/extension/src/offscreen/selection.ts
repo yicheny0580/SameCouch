@@ -1,9 +1,9 @@
 import { canonicalMediaId } from '@samecouch/protocol'
 import { type FrameAddress, type Player, type Selected, type TabInfo, keyFor } from '../shared'
 import type { Candidate, DriverMessage } from '../types'
-import { playerFor, successor } from './media'
+import { playerFor, shareLink, successor } from './media'
 
-type Mode = 'attach' | 'share' | 'recover' | 'pick'
+type Mode = 'attach' | 'follow-host' | 'share' | 'recover' | 'pick'
 type Frame = { source: FrameAddress; players: Player[] }
 const recoveryMs = 10 * 60_000
 const scanLimitMs = 60_000
@@ -62,6 +62,10 @@ export class Selection {
   get requested() {
     return this.scanTab !== undefined && this.mode !== 'recover'
   }
+  get following() {
+    if (this.mode !== 'follow-host' || this.scanTab === undefined || !this.expectedPage) return
+    return { tabId: this.scanTab, page: shareLink(this.expectedPage) }
+  }
   get sharing() {
     return !!this.reading || this.offerKey !== undefined
   }
@@ -99,17 +103,17 @@ export class Selection {
       return { ...prior, generation: prior.generation }
   }
 
-  /** The user opened the shared link. A toolbar grant may be needed before Chrome reports its URL. */
-  waitForPage(tabId: number, mediaId: string) {
+  /** Reserve exactly this tab and page while waiting for navigation or a toolbar grant. */
+  waitForPage(tabId: number, mediaId: string, mode: 'attach' | 'follow-host' = 'attach') {
     this.stopScan()
     this.scanTab = tabId
-    this.mode = 'attach'
+    this.mode = mode
     this.expectedPage = mediaId
     this.waitingForPage = true
     this.limitScan()
     this.effects.notice()
     this.timeout = setTimeout(() => {
-      this.effects.notice('Click SameCouch in the new tab’s toolbar to sync.')
+      this.effects.notice('Click SameCouch in the video tab’s toolbar to sync.')
       this.effects.changed()
     }, 1200)
     this.effects.changed()
@@ -216,10 +220,10 @@ export class Selection {
     if (this.waitingForPage && tabId === this.scanTab) {
       if (event === 'visible' && page) {
         if (canonicalMediaId(page) === this.expectedPage)
-          this.scan(tabId, 'attach', this.expectedPage)
+          this.scan(tabId, this.mode, this.expectedPage)
         else {
           this.endSearch()
-          this.effects.notice('The new tab opened a different page. Choose a video.')
+          this.effects.notice('The tab opened a different page. Choose a video.')
           this.effects.changed()
         }
       } else if (event === 'closed' || event === 'discarded') this.cancelScan()
@@ -351,9 +355,12 @@ export class Selection {
     }
     const [best] = list
     if (!best || this.mode === 'pick') return
-    if (this.mode === 'attach' || this.mode === 'share') {
-      if (ambiguous(best, list[1])) {
+    if (this.mode === 'attach' || this.mode === 'share' || this.mode === 'follow-host') {
+      const mismatch = this.mode === 'follow-host' && best.mediaId !== this.expectedPage
+      if (mismatch || ambiguous(best, list[1])) {
         this.mode = 'pick'
+        if (mismatch)
+          this.effects.notice('The player differs from the shared video. Choose a video.')
         this.effects.changed()
         return
       }

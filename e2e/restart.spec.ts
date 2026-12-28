@@ -7,6 +7,8 @@ test('offscreen restart catches up to a surviving peer and final leave releases 
   const { mia, sam } = await pair('/basic')
   await mia.panel.getByTestId('lock').click()
   await expect(sam.panel.getByTestId('play')).toBeDisabled()
+  await sam.panel.getByTestId('follow-host').click()
+  await expect(sam.panel.getByTestId('follow-host')).toBeChecked()
   await sam.panel.getByTestId('chat-input').fill('See you at the next scene')
   await sam.panel.getByTestId('send').click()
   await expect(mia.panel.getByTestId('message')).toContainText('See you at the next scene')
@@ -18,6 +20,7 @@ test('offscreen restart catches up to a surviving peer and final leave releases 
         Array.isArray(resume) &&
         resume.length === 1 &&
         !!resume[0].selected &&
+        resume[0].followHost === true &&
         resume[0].chat.length > 0
       )
     })
@@ -28,6 +31,7 @@ test('offscreen restart catches up to a surviving peer and final leave releases 
   await sam.panel.reload()
   await expect(sam.panel.getByTestId('connected')).toBeVisible()
   await expect(sam.panel.getByTestId('attached')).toBeVisible()
+  await expect(sam.panel.getByTestId('follow-host')).toBeChecked()
   await expect(sam.panel.getByTestId('play')).toBeDisabled()
   await expect(sam.panel.getByTestId('message')).toHaveCount(1)
   await expect.poll(() => position(sam.video)).toBeCloseTo(74, 1)

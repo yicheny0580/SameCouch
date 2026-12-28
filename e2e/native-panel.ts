@@ -6,6 +6,7 @@ type Button =
   | 'create-share'
   | 'share'
   | 'share-new'
+  | 'follow-host'
   | 'reopen'
   | 'play'
   | 'pause'

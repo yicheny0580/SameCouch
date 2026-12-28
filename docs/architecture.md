@@ -88,6 +88,14 @@ The [picker](../apps/extension/src/sidepanel/picker.tsx) lists accessible tab ti
 
 **Open and sync** is an explicit request tied to one room, one tab and one expected page. Chrome may withhold the address until the viewer clicks the toolbar icon. A different destination, expired request, newer selection or room change cancels the attempt. Switching focus never shares a video.
 
+### Following a host
+
+The guest can opt in separately for each room. The [session](../apps/extension/src/offscreen/session.ts) checkpoints this setting in Chrome session storage. Leaving drops it. An accepted live `media` operation from the room’s authenticated creator can move the guest’s connected tab. The [transport](../apps/extension/src/offscreen/transport.ts) applies reconnect history before reporting a single state without an operation. A snapshot, replay, guest share, playback control or series vote cannot trigger this path.
+
+The [browser router](../apps/extension/src/background/driver.ts) derives the link from the media identity. It accepts canonical YouTube and Bilibili videos, Kubb play links and matching player routes on the same HTTPS origin. It checks the tab’s current page, pending navigation and discard status before updating that tab. It never creates or activates a tab for this setting. Other links need a click. The panel derives the destination label from the same cleaned link.
+
+The [selector](../apps/extension/src/offscreen/selection.ts) reserves the tab while Chrome loads the page or waits for a toolbar grant. Only a matching page and unambiguous player can bind automatically. The guest can cancel, choose a player or switch off. A newer share supersedes a pending selection. Failures from another room or episode cannot cancel the current request. The guest catches up on attachment without holding up the host.
+
 ## Next episode
 
 A viewer opts in to share the next link. The room advances when the active viewers finish or agree on a compatible successor. A site recommendation alone is insufficient. See [episode transitions](playback.md#next-episode).

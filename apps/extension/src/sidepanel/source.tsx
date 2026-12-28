@@ -3,7 +3,7 @@ import { ExternalLink, MonitorPlay, Unplug } from 'lucide-react'
 import { active, canControl } from '@samecouch/sync-core/room'
 import { keyFor, type SessionView } from '../shared'
 import { currentTab, requestHost, type VideoTab } from './api'
-import type { Controls } from './common'
+import { Switch, type Controls } from './common'
 import { Picker } from './picker'
 
 export function hasOtherPlayer(s: SessionView) {
@@ -59,9 +59,15 @@ export function Attachment({ session: s, run }: Controls) {
     selected && s.candidates.length > 1
       ? s.candidates.findIndex((p) => keyFor(p) === keyFor(selected)) + 1
       : 0
-  const destination = URL.parse(anchor?.mediaUrl ?? '')?.hostname
+  const destination = s.reopenHost
   const different = selected && tab && tab.tabId >= 0 && selected.tabId !== tab.tabId
   const missingAccess = tab && !tab.page
+  const otherPage = !!(anchor && tab?.page && tab.page !== anchor.mediaId)
+  // A new room video resets everyone except the person sharing it to waiting.
+  // A viewer browsing away from their player instead stays ready, missing or away.
+  const receiving = otherPage && s.presence === 'waiting'
+  const preferOpen = !!(destination && others && (missingAccess || receiving))
+  const preferNew = s.host && allowed && !share && otherPage && !receiving
   const start = async (choose: boolean, publish: boolean, target?: VideoTab) => {
     setWarning('')
     setManual(choose)
@@ -90,7 +96,7 @@ export function Attachment({ session: s, run }: Controls) {
       if (await requestHost(host)) {
         await start(
           picker,
-          mode ?? share,
+          mode ?? (share || preferNew),
           s.scanTab === undefined ? undefined : { tabId: s.scanTab },
         )
       } else setWarning('Access declined. Choose another player or retry.')
@@ -105,20 +111,47 @@ export function Attachment({ session: s, run }: Controls) {
   }
   const canStart = !s.proposed && !s.opening && (!selected || different)
   const busy = !canPlay || s.searching || s.sharing
-  const preferOpen = !!(missingAccess && others && s.canReopen)
-  const open = s.canReopen && (
+  const primary = 'button primary grow'
+  const open = destination && (
     <button
       data-testid="reopen"
       disabled={busy}
-      className={preferOpen ? 'button primary grow' : 'link flex items-center gap-1'}
+      aria-description={destination}
+      className={preferOpen ? primary : 'link flex items-center gap-1'}
       onClick={() => run({ action: 'reopen' })}
     >
       <ExternalLink size={13} />
       {preferOpen
         ? 'Open and sync'
         : others
-          ? 'Open and sync' + (destination ? ' on ' + destination : '')
+          ? 'Open and sync on ' + destination
           : 'Reopen and sync'}
+    </button>
+  )
+  const useTab = !missingAccess && (
+    <button
+      className={preferNew || preferOpen ? 'link' : primary}
+      data-testid="share"
+      disabled={busy || (!anchor && !allowed)}
+      onClick={() => void start(false, share)}
+    >
+      {s.sharing
+        ? 'Sharing…'
+        : s.searching
+          ? 'Searching…'
+          : share
+            ? 'Share current video'
+            : 'Attach my video'}
+    </button>
+  )
+  const newVideo = allowed && !share && !missingAccess && (
+    <button
+      className={preferNew ? primary : 'link'}
+      data-testid="share-new"
+      disabled={busy}
+      onClick={() => void start(false, true)}
+    >
+      Share new video
     </button>
   )
   return (
@@ -133,7 +166,7 @@ export function Attachment({ session: s, run }: Controls) {
         <div className="transfer flex items-center gap-2">
           {allowed && (
             <button
-              className={share ? 'button primary grow' : 'button outline grow'}
+              className={share || preferNew ? primary : 'button outline grow'}
               data-testid="share-new"
               disabled={busy}
               onClick={() => void start(false, true)}
@@ -142,7 +175,7 @@ export function Attachment({ session: s, run }: Controls) {
             </button>
           )}
           <button
-            className={share ? 'quiet' : 'button primary grow'}
+            className={share || preferNew ? 'quiet' : primary}
             data-testid="share"
             disabled={busy}
             onClick={() => void start(false, false)}
@@ -150,6 +183,11 @@ export function Attachment({ session: s, run }: Controls) {
             Sync my copy
           </button>
         </div>
+      )}
+      {!selected && !picker && canStart && preferOpen && (
+        <span className="hint truncate" title={destination}>
+          {destination}
+        </span>
       )}
       <div className="source-row flex items-center gap-2">
         {s.opening && !picker && (
@@ -168,25 +206,9 @@ export function Attachment({ session: s, run }: Controls) {
             {!!number && <span className="shrink-0">· Video {number}</span>}
           </span>
         )}
-        {!selected && !picker && canStart && preferOpen && open}
+        {!selected && !picker && canStart && (preferOpen ? open : preferNew ? newVideo : useTab)}
         {!selected && !picker && canStart && missingAccess && !preferOpen && (
           <p className="hint grow">Click SameCouch in the toolbar on the video tab.</p>
-        )}
-        {!selected && !picker && canStart && !missingAccess && (
-          <button
-            className="button primary grow"
-            data-testid="share"
-            disabled={!canPlay || s.searching || s.sharing || (!anchor && !allowed)}
-            onClick={() => void start(false, share)}
-          >
-            {s.sharing
-              ? 'Sharing…'
-              : s.searching
-                ? 'Searching…'
-                : share
-                  ? 'Share current video'
-                  : 'Attach my video'}
-          </button>
         )}
         {picker && !selected && <strong className="grow">Choose video</strong>}
         {!s.proposed && (
@@ -195,7 +217,7 @@ export function Attachment({ session: s, run }: Controls) {
             data-testid="choose"
             aria-expanded={picker}
             disabled={!picker && (!canPlay || s.sharing || (!anchor && !allowed))}
-            onClick={() => (picker ? cancel() : void start(true, share))}
+            onClick={() => (picker ? cancel() : void start(true, share || preferNew))}
           >
             {picker ? 'Cancel' : 'Choose video'}
           </button>
@@ -211,30 +233,34 @@ export function Attachment({ session: s, run }: Controls) {
           </button>
         )}
       </div>
+      {!s.host && !picker && (selected || s.followHost) && (
+        <Switch
+          testId="follow-host"
+          on={s.followHost}
+          onChange={() => run({ action: 'follow-host', on: !s.followHost })}
+          hint="Open videos the host shares in your connected tab for this room only."
+        >
+          Follow host{' '}
+          <span className="secondary">
+            {selected || s.opening || s.searching ? 'Open shared videos' : 'Attach to resume'}
+          </span>
+        </Switch>
+      )}
       {picker && (
         <Picker
           key={tab?.page}
           session={s}
           run={run}
-          share={allowed && (mode ?? share)}
+          share={allowed && (mode ?? (share || preferNew))}
           change={setMode}
           canSwitch={!!anchor && allowed}
           close={() => setManual(false)}
         />
       )}
-      {!picker && canStart && !selected && anchor && !preferOpen && (
+      {!picker && canStart && !selected && anchor && !(preferOpen && missingAccess) && (
         <div className="source-links flex items-center justify-between gap-2 flex-wrap">
-          {open}
-          {allowed && !share && !missingAccess && (
-            <button
-              className="link"
-              data-testid="share-new"
-              disabled={busy}
-              onClick={() => void start(false, true)}
-            >
-              Share new video
-            </button>
-          )}
+          {preferOpen ? useTab : open}
+          {preferNew ? useTab : newVideo}
         </div>
       )}
       {!anchor && !selected && !picker && !missingAccess && (
@@ -253,6 +279,16 @@ export function Attachment({ session: s, run }: Controls) {
       {s.proposed && (
         <div className="notice grid gap-2">
           <strong>Next · {s.proposed.title}</strong>
+          {s.host && s.localNext && !s.confirmedNext && tab?.page && s.scanTab === tab.tabId && (
+            <button
+              className="button primary"
+              data-testid="share-new"
+              disabled={busy}
+              onClick={() => void start(false, true)}
+            >
+              Share new video
+            </button>
+          )}
           {s.confirmedNext ? (
             <p>Waiting for everyone to finish.</p>
           ) : (

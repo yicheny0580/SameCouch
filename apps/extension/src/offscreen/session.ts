@@ -49,6 +49,7 @@ export class Session {
   private readonly effects: Effects
   private offset = 0
   private follow = false
+  private followHost = false
   private precise = false
   private manualAd = false
   private holdRev = 0
@@ -124,6 +125,7 @@ export class Session {
     if (saved) {
       this.offset = saved.offset
       this.follow = saved.follow
+      this.followHost = !credentials.host && saved.followHost === true
       this.precise = !!saved.precise
       const last = saved.selected ?? saved.lastPlayer
       if (last) this.selection.restore(last, saved.recoverySince)
@@ -191,6 +193,16 @@ export class Session {
     }
     if (room.episode !== before.episode) {
       const offered = from === t.me && op?.kind === 'media' ? s.offered : undefined
+      // Transport exposes an operation only for a live, accepted change. Snapshots,
+      // series consensus and shares from other guests cannot authorize navigation.
+      const followFrom =
+        this.followHost &&
+        op?.kind === 'media' &&
+        from &&
+        from === t.client.creatorId &&
+        op.media.mediaId !== before.anchor?.mediaId
+          ? (s.following ?? (!s.requested && s.current))
+          : undefined
       // Generic sites can have several distinct videos behind the same page key.
       const changedPlayer =
         op?.kind === 'media' &&
@@ -229,6 +241,19 @@ export class Session {
         s.bind(pending)
       } else if (s.current?.mediaId === id && !changedPlayer) {
         if (s.current) this.attach(s.current, false)
+      } else if (followFrom && id && this.effects.claim(followFrom.tabId)) {
+        this.follow = false
+        s.detach(true)
+        s.waitForPage(followFrom.tabId, id, 'follow-host')
+        this.effects.route({
+          to: 'router',
+          type: 'follow-host',
+          tabId: followFrom.tabId,
+          previous: followFrom.page,
+          mediaId: id,
+          roomId: this.id,
+          episode: room.episode,
+        })
       } else if (s.current || s.previous) {
         const old = s.current ?? s.previous
         const canFollow =
@@ -253,7 +278,7 @@ export class Session {
           this.follow = false
         }
         if (this.self?.state === 'preparing') this.lostAt = Date.now()
-        this.tell('A new video was shared. Open it or choose your copy.')
+        this.notice = undefined
       }
       // The chosen tab may have closed between publication and the relay echo.
       if (!s.current && this.self?.state === 'ready') this.missing()
@@ -589,6 +614,14 @@ export class Session {
     const s = this.selection
     if (event.type === 'access-ready') {
       if (!this.closed && this.transport.state === 'offline') this.transport.client.connect()
+    } else if (event.type === 'follow-failed') {
+      if (
+        event.roomId !== this.id ||
+        event.episode !== this.room.episode ||
+        s.following?.tabId !== event.tabId
+      )
+        return
+      s.cancelScan()
     } else if (event.type === 'opened') {
       if (event.roomId !== this.id || event.request !== this.opening) return
       this.opening = undefined
@@ -860,6 +893,11 @@ export class Session {
         this.changeHold(!this.manualAd)
         this.sync()
         break
+      case 'follow-host':
+        if (t.host || (intent.on && !s.current)) return
+        this.followHost = intent.on
+        if (!this.followHost && s.following) s.cancelScan()
+        break
       case 'follow':
         this.follow = intent.on
         if (!this.follow && this.acknowledged?.automatic) {
@@ -914,6 +952,7 @@ export class Session {
       s = this.selection,
       room = this.room
     const proposed = this.self && active(this.self.state) ? this.proposal() : undefined
+    const link = room.anchor && shareLink(room.anchor.mediaId)
     const alternative = this.alternative()
     // An old room acknowledgment is not evidence of another local break.
     // Keep waiting for the player without mislabeling an ended manual hold.
@@ -947,8 +986,9 @@ export class Session {
       manualAd: this.manualAd,
       aligning: this.aligning,
       follow: this.follow,
+      followHost: this.followHost,
       precise: this.precise,
-      canReopen: !!(room.anchor && shareLink(room.anchor.mediaId)),
+      reopenHost: link ? new URL(link).host : undefined,
       proposed,
       confirmedNext: !!this.self?.next,
       localNext: !!s.pending,
@@ -971,6 +1011,7 @@ export class Session {
       recoverySince: this.selection.recoverySince,
       offset: this.offset,
       follow: this.follow,
+      followHost: this.followHost,
       precise: this.precise,
       chat: t.chat,
       updated: Date.now(),

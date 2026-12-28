@@ -28,12 +28,14 @@ const event = {
   videoId: 'video',
 }
 beforeEach(() => {
+  vi.stubGlobal('SAMECOUCH_LOCAL', false)
   vi.stubGlobal('chrome', {
     tabs: { get, update, create, sendMessage },
     permissions: { contains: async () => false },
     scripting: { executeScript },
   })
   sendMessage.mockResolvedValue({ ok: true })
+  update.mockResolvedValue(undefined)
   deliver.mockResolvedValue(undefined)
 })
 afterEach(() => {
@@ -42,6 +44,78 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 describe('trusted browser boundaries', () => {
+  const follow = {
+    to: 'router',
+    type: 'follow-host',
+    roomId: 'r',
+    episode: 91,
+    tabId: 3,
+    previous,
+    mediaId: 'yt:abcdefghijk',
+  } as const
+  const failed = { type: 'follow-failed', roomId: 'r', episode: 91, tabId: 3 }
+  it.each([
+    ['yt:abcdefghijk', 'https://www.youtube.com/watch?v=abcdefghijk'],
+    ['bili:BV1234567890:3', 'https://www.bilibili.com/video/BV1234567890?p=3'],
+    ['web:https://www.kubb.tv/play/abc123', 'https://www.kubb.tv/play/abc123'],
+    ['web:' + url, url],
+  ])(
+    'follows a recognized video in the selected tab without opening or activating another (%s)',
+    async (mediaId, destination) => {
+      get.mockResolvedValue({ url: previous, status: 'complete' })
+      await route({ ...follow, mediaId }, deliver)
+      expect(update).toHaveBeenCalledExactlyOnceWith(3, { url: destination })
+      expect(create).not.toHaveBeenCalled()
+      expect(deliver).not.toHaveBeenCalledWith(failed)
+    },
+  )
+  it.each([
+    'web:https://example.org/logout',
+    'web:https://elsewhere.org/watch/3',
+    'web:https://www.kubb.tv/account',
+    'web:https://www.kubb.tv.other.example/play/abc123',
+    'web:https://example.org/episode/4?secret=private',
+    'web:http://localhost:4100/basic',
+    'web:http://127.0.0.1/admin',
+    'web:https://example.org/file.mp4',
+    'yt:invalid',
+  ])('requires manual opening for %s', async (mediaId) => {
+    get.mockResolvedValue({ url: previous })
+    await route({ ...follow, mediaId }, deliver)
+    expect(update).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(failed)
+  })
+  it('backs off when the selected tab is gone, loading, discarded, unreadable or in use elsewhere', async () => {
+    for (const tab of [
+      undefined,
+      {},
+      { url: previous, pendingUrl: 'https://example.org/a' },
+      { url: previous, discarded: true },
+      { url: previous, status: 'loading' },
+      { url: 'https://example.org/moved' },
+    ]) {
+      get.mockResolvedValueOnce(tab)
+      await route(follow, deliver)
+      expect(deliver).toHaveBeenLastCalledWith(failed)
+    }
+    expect(update).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+    get.mockResolvedValueOnce({ url: previous })
+    update.mockRejectedValueOnce(new Error('Tab closed'))
+    await route(follow, deliver)
+    expect(deliver).toHaveBeenCalledTimes(7)
+    get.mockResolvedValueOnce({ url: 'https://www.youtube.com/watch?v=abcdefghijk' })
+    await route(follow, deliver)
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(deliver).toHaveBeenLastCalledWith({
+      type: 'tab',
+      event: 'visible',
+      tabId: 3,
+      page: 'https://www.youtube.com/watch?v=abcdefghijk',
+    })
+  })
+
   it('takes frame identity from Chrome and drops page supplied extras', () => {
     const input = frameInput(sender, {
       ...event,

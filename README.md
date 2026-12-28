@@ -27,7 +27,7 @@ Closing either browser ends the demo. The local relay is reachable only on this 
 
 ## Using the controls
 
-The [viewer guide](docs/watch.md) covers permissions, ads, different intros, closed tabs and the next episode. Try [the two-person checks](docs/watch.md#try-it-with-a-friend) to see shared controls and host-only playback.
+The [viewer guide](docs/watch.md) covers permissions, ads, different intros, closed tabs and the next episode. Try [the two-person checks](docs/watch.md#try-it-with-a-friend) to see shared controls and host-only playback. On `main`, guests can opt in to [follow videos the host shares](docs/watch.md#when-the-host-changes-videos). Browsing and refreshing stay private.
 
 ## How it works
 
