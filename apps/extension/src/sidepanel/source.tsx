@@ -63,11 +63,16 @@ export function Attachment({ session: s, run }: Controls) {
   const different = selected && tab && tab.tabId >= 0 && selected.tabId !== tab.tabId
   const missingAccess = tab && !tab.page
   const otherPage = !!(anchor && tab?.page && tab.page !== anchor.mediaId)
+  // A private episode preview belongs to its tab. Until the host confirms,
+  // they can choose another player or share an unrelated page instead.
+  const preview = s.host && !!s.localNext && !s.confirmedNext
+  const previewHere = preview && s.scanTab === tab?.tabId
+  const canChoose = !s.proposed || preview
   // A new room video resets everyone except the person sharing it to waiting.
   // A viewer browsing away from their player instead stays ready, missing or away.
   const receiving = otherPage && s.presence === 'waiting'
   const preferOpen = !!(destination && others && (missingAccess || receiving))
-  const preferNew = s.host && allowed && !share && otherPage && !receiving
+  const preferNew = s.host && allowed && !share && (otherPage || previewHere) && !receiving
   const start = async (choose: boolean, publish: boolean, target?: VideoTab) => {
     setWarning('')
     setManual(choose)
@@ -109,7 +114,7 @@ export function Attachment({ session: s, run }: Controls) {
     setWarning('')
     run({ action: 'cancel-scan' })
   }
-  const canStart = !s.proposed && !s.opening && (!selected || different)
+  const canStart = canChoose && !s.opening && (!selected || different)
   const busy = !canPlay || s.searching || s.sharing
   const primary = 'button primary grow'
   const open = destination && (
@@ -162,7 +167,7 @@ export function Attachment({ session: s, run }: Controls) {
         if (e.key === 'Escape' && picker) cancel()
       }}
     >
-      {different && !picker && !s.proposed && tab.page && (
+      {different && !picker && canChoose && tab.page && (
         <div className="transfer flex items-center gap-2">
           {allowed && (
             <button
@@ -211,7 +216,7 @@ export function Attachment({ session: s, run }: Controls) {
           <p className="hint grow">Click SameCouch in the toolbar on the video tab.</p>
         )}
         {picker && !selected && <strong className="grow">Choose video</strong>}
-        {!s.proposed && (
+        {canChoose && (
           <button
             className={picker ? 'quiet' : 'button outline'}
             data-testid="choose"
@@ -276,19 +281,9 @@ export function Attachment({ session: s, run }: Controls) {
             Allow player on {new URL(host).host}
           </button>
         ))}
-      {s.proposed && (
+      {s.proposed && !picker && (!preview || previewHere) && (
         <div className="notice grid gap-2">
           <strong>Next · {s.proposed.title}</strong>
-          {s.host && s.localNext && !s.confirmedNext && tab?.page && s.scanTab === tab.tabId && (
-            <button
-              className="button primary"
-              data-testid="share-new"
-              disabled={busy}
-              onClick={() => void start(false, true)}
-            >
-              Share new video
-            </button>
-          )}
           {s.confirmedNext ? (
             <p>Waiting for everyone to finish.</p>
           ) : (

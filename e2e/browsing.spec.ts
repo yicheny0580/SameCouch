@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 import { baseURL } from './chromium'
-import { connect, expectTogether, movie, position, test } from './friends'
+import { connect, expectTogether, movie, openPanel, position, test } from './friends'
 
 async function visit(page: Page, path: string) {
   await page.locator('nav a[href="/' + path + '"]').click()
@@ -176,6 +176,31 @@ test('an explicit share can interrupt a series but the host’s next link alone 
   await expect(sam.panel.getByTestId('attached')).toBeVisible()
   await expect(sam.panel.getByTestId('play')).toBeDisabled()
   await expect.poll(() => position(sam.video)).toBeCloseTo(21, 1)
+})
+
+test('a numbered preview leaves the host free to share a different tab', async ({ pair }) => {
+  const { mia, sam } = await pair('/spa/episode/1')
+  await sam.panel.getByTestId('follow-host').click()
+  await expect(sam.panel.getByTestId('follow-host')).toBeChecked()
+  await mia.page.getByTestId('next-episode').click()
+  const confirm = mia.panel.getByRole('button', { name: 'Confirm next episode' })
+  await expect(confirm).toBeVisible()
+  const other = await mia.page.context().newPage()
+  await other.goto(baseURL + '/strict-csp')
+  await expect(movie(other)).toHaveJSProperty('readyState', 4)
+  await movie(other).evaluate((v: HTMLVideoElement) => {
+    v.currentTime = 14
+  })
+  const panel = await openPanel(other)
+  await expect(panel.getByTestId('choose')).toBeEnabled()
+  await expect(panel.getByRole('button', { name: 'Confirm next episode' })).toHaveCount(0)
+  await expect(confirm).toBeVisible()
+  await expect(sam.page).toHaveURL(baseURL + '/spa/episode/1')
+  await expect(panel.getByTestId('share-new')).toHaveClass(/primary/)
+  await panel.getByTestId('share-new').click()
+  await expect(sam.page).toHaveURL(baseURL + '/strict-csp')
+  await expect.poll(() => position(sam.video)).toBeCloseTo(14, 1)
+  await expect(confirm).toHaveCount(0)
 })
 
 test('closing the followed tab prevents later shares from opening a replacement', async ({

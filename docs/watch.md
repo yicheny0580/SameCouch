@@ -47,7 +47,7 @@ If you are browsing in the host’s connected tab, **Couch mode** gives the play
 
 Automatic switching recognizes YouTube, Bilibili, Kubb and matching player paths on the same HTTPS site. Chrome may need one click on the SameCouch toolbar icon after a site change. If the guest closed their player, navigated away or the link is unfamiliar, use **Open and sync**. SameCouch does not reopen a closed tab on its own. If several players look alike, choose one.
 
-**Follow this series** is separate. It can suggest the next episode when a player finishes. To switch immediately while previewing a numbered episode, the host can choose **Share new video** instead of waiting for agreement.
+**Follow this series** is separate. It can suggest the next episode when a player finishes. The host can preview a numbered episode and still choose a different video or tab. The confirmation stays on the preview tab. **Share new video** switches immediately, while **Confirm next episode** waits for agreement.
 
 ## Try it with a friend
 

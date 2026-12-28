@@ -48,7 +48,7 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 ## Choosing and changing videos
 
-[D165–D178](decisions/08-video-selection.md) cover closed tabs, room playback, the video picker and regression checks. [D179–D188](decisions/08-video-selection.md#following-the-host) cover host browsing, guest consent and when a shared video can open automatically.
+[D165–D178](decisions/08-video-selection.md) cover closed tabs, room playback, the video picker and regression checks. [D179–D189](decisions/08-video-selection.md#following-the-host) cover host browsing, guest consent and when a shared video can open automatically.
 
 ## Component decisions
 

@@ -21,7 +21,7 @@ SameCouch started as an independent Chromium extension for small groups. These c
 
 ## Experience and consent
 
-D173, D176 and D179–D188 update D17. A guest can now opt in to host shares for an already connected player. After a viewer opens the shared link, a toolbar click can grant access and finish connecting the player in the same step.
+D173, D176 and D179–D189 update D17. A guest can now opt in to host shares for an already connected player. After a viewer opens the shared link, a toolbar click can grant access and finish connecting the player in the same step.
 
 | Decision                                                                                                                         | Alternatives considered                                                                                                  | Reason and trade-off                                                                                                                                                                                                                 |
 | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
