@@ -170,6 +170,9 @@ export function validatePageAssets(files: Assets, config: ReturnType<typeof rele
     privacy.includes('Chrome Web Store User Data Policy') && privacy.includes('Limited Use'),
     'Missing Limited Use disclosure',
   )
+  for (const setting of ['Follow host', 'Follow this series']) {
+    assert(privacy.includes(setting), 'Missing privacy disclosure for ' + setting)
+  }
   assert(invite.includes('name="referrer" content="no-referrer"'))
   assert(source(files, '_headers').includes("connect-src 'none'"))
   assert(source(files, '_redirects').includes('/j/* /index.html 200'))

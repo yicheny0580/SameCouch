@@ -58,10 +58,6 @@
           SameCouch keeps only the latest 100 changes from the past 30 days. Older entries can
           remain until the next cleanup.
         </p>
-        <p>
-          If you still see an email code during the rollout, Cloudflare Access verifies your
-          approved email and sets a cookie for up to 24 hours. Cloudflare may retain sign-in logs.
-        </p>
         <h2>What friends receive</h2>
         <p>
           Sharing a video sends its page title, a cleaned page link and playback details to your
@@ -81,14 +77,29 @@
         </p>
         <h2>Video sites and permissions</h2>
         <p>
-          When you attach a tab, the extension looks for video players, including embedded frames.
-          It reads playback events and controls your selected player. To distinguish your controls
-          from automatic changes, it checks the timing of clicks, key presses and drags locally.
-          This check does not record what you type or where the pointer moves. Grant access to
-          additional player sites or later visits only if you want it. Remove those permissions in
-          Chrome’s extension settings. An attached player can recover after a refresh. If you turn
-          on Follow this series, SameCouch can automatically share a recognized next episode’s title
-          and link with your room and move the finished tab to that episode.
+          <strong>Choose video</strong> lists the tabs Chrome lets SameCouch access. The list of
+          titles and player details stays in your browser. When you inspect or attach a tab, the
+          extension looks for video players, including embedded frames. It reads playback events and
+          controls your selected player. To distinguish your controls from automatic changes, it
+          checks the timing of clicks, key presses and drags locally. This check does not record
+          what you type or where the pointer moves.
+        </p>
+        <p>
+          <strong>Follow host</strong> is off by default. If you turn it on as a guest, a supported
+          video the host explicitly shares can open automatically in your connected tab. Browsing
+          and refreshing alone do not send you to another page. Your choice stays in your browser
+          session for this room. Turn it off at any time or leave the room to clear it. Opening a
+          shared link visits the video site using your own account, cookies and permissions.
+        </p>
+        <p>
+          <strong>Follow this series</strong> is a separate choice. It can automatically share a
+          recognized next episode’s title and link with your room and move the finished tab to that
+          episode.
+        </p>
+        <p>
+          Neither switch grants site access. You may need to click SameCouch on a new site. An
+          attached player can recover after a refresh. You can grant additional access for embedded
+          players or later visits and remove it in Chrome’s extension settings.
         </p>
         <h2>Relay and retention</h2>
         <p>

@@ -55,7 +55,7 @@ describe('compiled invitation page', () => {
   const config = releaseConfig({ ...store, SAMECOUCH_EXTENSION_ID: id })
   const preview = releaseConfig({ SAMECOUCH_BUILD: 'preview' })
   const local = releaseConfig({ SAMECOUCH_BUILD: 'local' })
-  function assets(url: string) {
+  function assets(url: string, settings = 'Follow host. Follow this series.') {
     const encode = (source: string) => new TextEncoder().encode(source)
     return new Map([
       [
@@ -67,7 +67,7 @@ describe('compiled invitation page', () => {
       [
         'privacy.html',
         encode(
-          '<main>Chrome Web Store User Data Policy, including its Limited Use requirements.</main>',
+          `<main>Chrome Web Store User Data Policy, including its Limited Use requirements. ${settings}</main>`,
         ),
       ],
       ['_headers', encode("/*\n  Content-Security-Policy: connect-src 'none'")],
@@ -86,6 +86,12 @@ describe('compiled invitation page', () => {
     )
     expect(() => validatePageAssets(unlinked, config)).toThrow(/privacy/)
   })
+  it.each(['Follow host', 'Follow this series'])(
+    'rejects a policy that mentions only %s',
+    (setting) => {
+      expect(() => validatePageAssets(assets(signIn, setting), config)).toThrow(/Follow/)
+    },
+  )
   it('checks the actual bundled link against the expected sign-in for each build', () => {
     validatePageAssets(assets(signIn), config)
     expect(() =>

@@ -14,7 +14,7 @@ A sign-in lasts up to 24 hours across rooms. A room link contains the key to tha
 
 ## Start a room
 
-These steps describe the build from `main`. In the published **0.1.4** build, use **Create room** followed by **Share current video**. Its manual picker is the scan icon. That build has no **Follow host** switch. After opening a shared link in that version, attach your video separately.
+These steps apply from **0.2.0**. If Chrome still shows **0.1.4**, use **Create room** followed by **Share current video**. Its manual picker is the scan icon. That build has no **Follow host** switch. After opening a shared link in that version, attach your video separately.
 
 **Host.** Check the video’s page title and address. Open SameCouch from that tab, enter a nickname and choose **Create room and share video**. Choose **Copy invite** and send the whole link privately. If you want to pick the video later, choose **Create empty room**.
 

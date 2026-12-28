@@ -46,9 +46,13 @@ To enable automated **updates** after the first Store publication, create a main
 4. Verify the dashboard still says **Unlisted**, review disclosures, check reviewer access and complete the signed-in smoke test. The [status API](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/fetchStatus) does not report listing visibility. Explicitly select **Submit for staged review** in the manual run. The job rejects a pending submission, warning, takedown or non-increasing version. It uploads the exact attested ZIP and requests [staged review](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/publish). Approval holds the update for a separate publisher decision in the dashboard.
 5. On an asynchronous upload, timeout or unexpected response, inspect the draft and review state in the dashboard before making another change. The workflow never cancels an existing submission, skips review, changes visibility or requests immediate distribution.
 
-## Before releasing Follow host
+## Verify navigation choices
 
-The public 0.1.4 package predates this switch. Before shipping a package with it, update the [privacy notice](../apps/web/privacy.html) and verify it on the hosted site. Explain that guests can opt in for one room to open videos the host explicitly shares in the connected tab. The choice stays in the browser session. Opening a video visits that site using the guest’s own account and permissions. Keep **Follow this series** and optional site access separate in the disclosure. Test each setting independently.
+From **0.2.0**, check the hosted [privacy notice](../apps/web/privacy.html) against [the guest controls](watch.md#when-the-host-changes-videos). The package check requires both switch names. The deployment check compares the entire notice with the build. Verify the behavior separately.
+
+1. With both switches off, have the host browse, refresh, then share a different video. The guest stays on their page until they choose **Open and sync**.
+2. Turn on **Follow host** in a connected guest tab. Only an explicit host share can open a supported video there. Check that leaving and joining a new room resets the choice.
+3. Turn off **Follow host**. Test **Follow this series** at the end of a recognized episode. Confirm that neither switch silently grants additional site access.
 
 ## After approval
 
