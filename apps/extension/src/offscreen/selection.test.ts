@@ -307,6 +307,21 @@ describe('player discovery and consent', () => {
 })
 
 describe('bounded tab discovery', () => {
+  it('ends the pending link on an access error and keeps manual retry guidance', () => {
+    const { selection, effects } = setup()
+    selection.waitForPage(top.tabId, 'web:' + episode, 'follow-host')
+    selection.page(top.tabId, 'visible', episode)
+    const host = 'https://player.example/*'
+    selection.permissions(top.tabId, [host], 'Allow the player')
+    expect(selection.opening).toBe(false)
+    expect(selection.hosts).toEqual([host])
+    vi.advanceTimersByTime(4000)
+    expect(effects.notice).toHaveBeenLastCalledWith('Allow the player')
+    selection.scan(duplicate.tabId, 'attach')
+    vi.advanceTimersByTime(2600)
+    expect(effects.notice).toHaveBeenLastCalledWith(expect.stringContaining('No player yet'))
+  })
+
   it('asks instead of following a different embedded video on a matching page', () => {
     const { selection, report, effects } = setup()
     selection.waitForPage(top.tabId, 'web:' + episode, 'follow-host')
@@ -315,6 +330,7 @@ describe('bounded tab discovery', () => {
     vi.advanceTimersByTime(300)
     expect(selection.picking).toBe(true)
     expect(selection.following).toBeUndefined()
+    expect(selection.opening).toBe(false)
     expect(effects.attached).not.toHaveBeenCalled()
     expect(effects.share).not.toHaveBeenCalled()
   })

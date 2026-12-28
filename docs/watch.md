@@ -43,6 +43,8 @@ Play, pause and seek already sync once you connect a player. **Follow host** con
 2. **Host** — Try links, refresh or go back. Your previews stay private. When you decide, click **Share new video**. If you opened a separate tab, click **Share current video** there. The new video keeps its own position and play state.
 3. **Guest** — With **Follow host** on, a recognized video opens in the connected tab. With it off, your old player pauses and stays on its page. Check the site above **Open and sync** and click to open it, or use **Choose video** for your own copy.
 
+While the guest sees **Opening video…**, SameCouch is still looking for the player. There’s no need to retry. The search can take up to a minute after the page opens. **Choose video** is available throughout. If Chrome needs permission, follow the toolbar or frame prompt.
+
 If you are browsing in the host’s connected tab, **Couch mode** gives the player two seconds to recover. Then the guest sees **Waiting for** your name. After another 30 seconds the old video resumes if it was playing. Another preview or refresh does not restart that wait. A deliberate pause stays paused. Browse in a separate tab to keep the original playing uninterrupted.
 
 Automatic switching recognizes YouTube, Bilibili, Kubb and matching player paths on the same HTTPS site. Chrome may need one click on the SameCouch toolbar icon after a site change. If the guest closed their player, navigated away or the link is unfamiliar, use **Open and sync**. SameCouch does not reopen a closed tab on its own. If several players look alike, choose one.

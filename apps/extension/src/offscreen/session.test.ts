@@ -293,6 +293,26 @@ describe('following explicit host shares', () => {
     expect(changes()).toEqual([])
   })
 
+  it('keeps a followed video pending until the late player arrives', async () => {
+    const { session, share, effects } = guest()
+    await session.action({ action: 'follow-host', on: true })
+    share()
+    session.handle({ type: 'tab', tabId: 2, event: 'visible', page: next })
+    vi.advanceTimersByTime(12_000)
+    expect(session.view()).toMatchObject({ opening: true, searching: true })
+    expect(session.view().notice).toBeUndefined()
+    await session.action({ action: 'reopen' })
+    expect(effects.route.mock.calls.some(([m]) => m.type === 'open')).toBe(false)
+    session.selection.found(
+      { tabId: 2, frameId: 0, documentId: 'late' },
+      { tabId: 2, page: next, title: 'Second' },
+      [{ ...video, mediaId: 'web:' + next }],
+    )
+    vi.advanceTimersByTime(250)
+    expect(session.view().opening).toBe(false)
+    expect(session.view().selected?.page).toBe(next)
+  })
+
   it('keeps only the latest destination and ignores an obsolete failure', async () => {
     const { session, share, changes } = guest()
     await session.action({ action: 'follow-host', on: true })
@@ -484,7 +504,16 @@ describe('room-to-player coordination', () => {
     expect(session.selection.scanTab).toBe(11)
     expect(session.view().opening).toBe(true)
     session.handle({ type: 'tab', tabId: 11, event: 'visible', page: next })
+    vi.advanceTimersByTime(3000)
+    expect(session.view().opening).toBe(true)
+    expect(session.view().notice).toBeUndefined()
+    const count = route.mock.calls.length
+    await session.action({ action: 'reopen' })
+    expect(route).toHaveBeenCalledTimes(count)
+    vi.advanceTimersByTime(58_000)
     expect(session.view().opening).toBe(false)
+    expect(session.view().notice).toMatch(/expired/)
+    await request(next)
   })
 
   it('shares a different tab from its own clock after close, even during a late room seek', async () => {

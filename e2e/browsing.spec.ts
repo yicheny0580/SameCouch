@@ -127,6 +127,38 @@ test('looking around in a separate tab leaves the room running', async ({ pair }
   await expectTogether(mia, sam)
 })
 
+test('a slow shared player connects without asking for a retry or a second tab', async ({
+  pair,
+}) => {
+  const { mia, sam } = await pair('/basic')
+  const pages = sam.page.context().pages().length
+  await sam.panel.getByTestId('follow-host').click()
+  await expect(sam.panel.getByTestId('follow-host')).toBeChecked()
+  await sam.page.route(baseURL + '/late', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Late player</title><main></main>' }),
+  )
+  await visit(mia.page, 'late')
+  await mia.page.getByTestId('fixture-seek').click()
+  await mia.panel.getByTestId('share-new').click()
+  await expect(sam.page).toHaveURL(baseURL + '/late')
+  // Leave the page without a player past the ordinary 2.5 s scan hint.
+  await sam.page.waitForFunction(() => performance.now() >= 3500)
+  await expect(sam.panel.getByText(/try again|attach to resume/i)).toHaveCount(0)
+  await expect(sam.panel.getByTestId('reopen')).toHaveCount(0)
+  await expect(sam.panel.getByText('Opening video…')).toBeVisible()
+  await expect(sam.panel.getByTestId('choose')).toBeEnabled()
+  await sam.page.evaluate(() => {
+    const video = document.createElement('video')
+    video.id = 'movie'
+    video.src = '/media/movie.mp4'
+    video.controls = true
+    document.body.append(video)
+  })
+  await expect(sam.panel.getByTestId('attached')).toBeVisible()
+  await expect.poll(() => position(sam.video)).toBeCloseTo(74, 1)
+  expect(sam.page.context().pages()).toHaveLength(pages)
+})
+
 test('a later host share supersedes a slow player without moving the guest’s other tab', async ({
   pair,
 }) => {

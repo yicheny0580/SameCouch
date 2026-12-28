@@ -3,7 +3,8 @@ import { type FrameAddress, type Player, type Selected, type TabInfo, keyFor } f
 import type { Candidate, DriverMessage } from '../types'
 import { playerFor, shareLink, successor } from './media'
 
-type Mode = 'attach' | 'follow-host' | 'share' | 'recover' | 'pick'
+type LinkMode = 'open' | 'follow-host'
+type Mode = LinkMode | 'attach' | 'share' | 'recover' | 'pick'
 type Frame = { source: FrameAddress; players: Player[] }
 const recoveryMs = 10 * 60_000
 const scanLimitMs = 60_000
@@ -49,7 +50,7 @@ export class Selection {
   private offerKey?: string
   private reading?: Player
   private readonly alternatives = new Map<string, string>()
-  waitingForPage = false
+  private waitingForPage = false
 
   constructor(private readonly effects: SelectionEffects) {}
 
@@ -61,6 +62,11 @@ export class Selection {
   }
   get requested() {
     return this.scanTab !== undefined && this.mode !== 'recover'
+  }
+  // Navigation can finish well before the site creates a player. Keep both
+  // kinds of shared link pending until we bind, ask for a choice or give up.
+  get opening() {
+    return this.scanTab !== undefined && (this.mode === 'open' || this.mode === 'follow-host')
   }
   get following() {
     if (this.mode !== 'follow-host' || this.scanTab === undefined || !this.expectedPage) return
@@ -104,7 +110,7 @@ export class Selection {
   }
 
   /** Reserve exactly this tab and page while waiting for navigation or a toolbar grant. */
-  waitForPage(tabId: number, mediaId: string, mode: 'attach' | 'follow-host' = 'attach') {
+  waitForPage(tabId: number, mediaId: string, mode: LinkMode = 'open') {
     this.stopScan()
     this.scanTab = tabId
     this.mode = mode
@@ -131,11 +137,13 @@ export class Selection {
     this.searching = true
     this.limitScan()
     this.effects.notice()
-    this.timeout = setTimeout(() => {
-      this.searching = false
-      this.effects.notice('No player yet. Start the video or allow its frame, then try again.')
-      this.effects.changed()
-    }, 2500)
+    if (!this.opening) {
+      this.timeout = setTimeout(() => {
+        this.searching = false
+        this.effects.notice('No player yet. Start the video or allow its frame, then try again.')
+        this.effects.changed()
+      }, 2500)
+    }
     this.effects.inject(tabId)
     this.effects.changed()
   }
@@ -355,7 +363,7 @@ export class Selection {
     }
     const [best] = list
     if (!best || this.mode === 'pick') return
-    if (this.mode === 'attach' || this.mode === 'share' || this.mode === 'follow-host') {
+    if (this.mode === 'attach' || this.mode === 'share' || this.opening) {
       const mismatch = this.mode === 'follow-host' && best.mediaId !== this.expectedPage
       if (mismatch || ambiguous(best, list[1])) {
         this.mode = 'pick'

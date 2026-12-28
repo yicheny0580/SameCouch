@@ -795,7 +795,7 @@ export class Session {
         if (
           anchor &&
           !this.opening &&
-          !s.waitingForPage &&
+          !s.opening &&
           !s.current &&
           !s.sharing &&
           !s.pending &&
@@ -977,7 +977,7 @@ export class Session {
       searching: s.searching,
       picking: s.picking,
       sharing: s.sharing,
-      opening: !!this.opening || s.waitingForPage,
+      opening: !!this.opening || s.opening,
       invite: t.invite,
       code: this.offer?.code,
       fingerprint: this.fingerprint,

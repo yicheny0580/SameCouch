@@ -52,6 +52,8 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D190–D192](decisions/08-video-selection.md#native-play-and-pause) cover clicks in the site’s player, the delay before sharing Play and how to reproduce the timing in Chromium.
 
+[D193](decisions/08-video-selection.md#waiting-for-a-shared-player) explains what a guest sees when a page opens before its video is ready.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.
