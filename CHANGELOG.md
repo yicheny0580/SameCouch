@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0
+
+### Features
+
+- Manage invite-only Google sign-in and reviewer access ([c33ef58e](https://github.com/yicheny0580/SameCouch/commit/c33ef58e3f1c589fbd00dfbde85ae0e1ce804b90))
+- Let guests follow videos the host shares ([9a0779f8](https://github.com/yicheny0580/SameCouch/commit/9a0779f8e7c65ac6bf20e0256b19c846ec2464e2))
+
+### Fixes
+
+- Clear closed videos and choose which tab or player to sync ([951bc991](https://github.com/yicheny0580/SameCouch/commit/951bc9912c945bb77958376c40ff686d96bc34a2))
+- Keep video choices available while previewing an episode ([4eeade0e](https://github.com/yicheny0580/SameCouch/commit/4eeade0eff84fe2c56594b371670a8cb8a6b50df))
+- Preserve play and pause clicks during sync ([cb55ea23](https://github.com/yicheny0580/SameCouch/commit/cb55ea230d2210cbf9b982935e4ab39585344172))
+- Keep a shared video opening while its player loads ([390d9947](https://github.com/yicheny0580/SameCouch/commit/390d99470ba330c2badcf3c34dd4c48a5aa7eebf))
+
+### Maintenance
+
+- Distinguish page access failures from playback failures ([cdfa05d5](https://github.com/yicheny0580/SameCouch/commit/cdfa05d5f7d5e14a5b909acfd21520fa32c661f3))
+- Verify a reviewer can join with two clean Chrome profiles ([e79ddd8c](https://github.com/yicheny0580/SameCouch/commit/e79ddd8c5ff5352ed7806689b575f4a9d215e473))
+- Guide new viewers, contributors and operators through SameCouch ([f621e621](https://github.com/yicheny0580/SameCouch/commit/f621e6215222443177491289a4e3a2ee63169ee0))
+- Distinguish browser sign-in from real player test results ([faaea520](https://github.com/yicheny0580/SameCouch/commit/faaea520f0a4b25bbc051010a3fb5948e2091f95))
+- Explain how the video picker and Follow host use browser data ([cf45c80c](https://github.com/yicheny0580/SameCouch/commit/cf45c80c03ab93ad2bb44c612c8d0af005761cf7))
+
 ## 0.1.4
 
 ### Features
