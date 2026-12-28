@@ -1,5 +1,5 @@
 import { createRoom, joinRoom, redeemCode, type Credentials } from '@samecouch/protocol'
-import type { Input, Output, PanelMessage, Resume } from '../shared'
+import type { Input, Output, PanelMessage, Resume, VideoPage } from '../shared'
 import { Session } from './session'
 import { relay } from './transport'
 
@@ -73,7 +73,7 @@ function checkpoint() {
   send({ to: 'router', type: 'save', sessions: live.map((s) => s.save()) })
 }
 
-function open(credentials: Credentials, name: string, saved?: Resume) {
+function open(credentials: Credentials, name: string, saved?: Resume, video?: VideoPage) {
   const id = credentials.roomId
   if (!saved) focus = id
   const existing = sessions.get(id)
@@ -104,6 +104,7 @@ function open(credentials: Credentials, name: string, saved?: Resume) {
       },
     },
     saved,
+    video,
   )
   sessions.set(id, session)
   watchdog ??= setInterval(tick, 250)
@@ -123,7 +124,7 @@ async function panel({ roomId, intent }: PanelMessage) {
     changed()
     try {
       const name = intent.name.trim().slice(0, 32) || 'Guest'
-      if (intent.action === 'create') open(await createRoom(), name)
+      if (intent.action === 'create') open(await createRoom(), name, undefined, intent.video)
       else {
         const value = intent.value.trim()
         const link = /^https?:\/\//i.test(value)

@@ -23,7 +23,15 @@ pnpm audit:deps
 | Hosted service   | Deployed assets and redirects, followed separately by a real sign-in and playback    | [Production checks](operations.md#verify-a-deployment)                                         |
 | Store            | Installation from the listing and update of an already installed version             | [Publisher checklist](store.md#after-approval)                                                 |
 
-The [two-profile membership test](../e2e/membership.spec.ts) runs in the browser job. It starts a disposable workerd instance, applies the D1 migrations, simulates the Access identity and Google code exchange, and pins the loopback TLS certificate only in the two test profiles. A synthetic reviewer claims one link, signs in again, joins a room, shares a seek and signs out of just one profile.
+The [two-profile membership test](../e2e/membership.spec.ts) runs in the browser job. It starts a disposable workerd instance, applies the D1 migrations, simulates the Access identity and Google code exchange, and pins the loopback TLS certificate only in the two test profiles. A synthetic reviewer claims one link, signs in again, joins a room, shares a seek and signs out of just one profile. On a new site the guest's player stays at zero until the toolbar grant, then catches up without a separate attach action.
+
+### Reproduce a tab or playback report
+
+Run `pnpm test:e2e selection.spec.ts together.spec.ts membership.spec.ts`. These cases also run in the required Chromium job on every PR.
+
+- [Player choice](../e2e/selection.spec.ts) closes a solo video at 1:14, opens another origin at 0:12 and verifies the visible title, timeline and next skip. It also exercises real video elements, duplicate URLs, selection by keyboard, removing a chosen player and a guest using another cut in a locked room.
+- [Two viewers](../e2e/together.spec.ts) covers joining during play, global pause, host-only control, leaving, switching the shared video and closing a tab in both Couch mode settings. It measures the real missing-player wait. [Session tests](../apps/extension/src/offscreen/session.test.ts) check the timing boundaries with a virtual clock.
+- For real pages, run `pnpm smoke:live --grep 'Bilibili to Kubb'`. This uses disposable local sessions. See [live results and limits](live-sites.md).
 
 ## Requirements and evidence
 

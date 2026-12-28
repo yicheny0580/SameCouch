@@ -122,6 +122,8 @@ export class Catalogue {
       'durationchange',
       'emptied',
       'playing',
+      'pause',
+      'seeked',
       'error',
     ]) {
       root.addEventListener(
@@ -223,7 +225,8 @@ export class Catalogue {
       if (seconds && !ad && !siteAd(video)) entry.baseline = seconds
       videos.push(candidate(entry))
     }
-    this.publish(videos.sort((a, b) => b.score - a.score))
+    // Keep manual choices in discovery order, even when one of them starts playing.
+    this.publish(videos)
   }
 
   close(): void {

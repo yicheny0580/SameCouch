@@ -1,21 +1,8 @@
 import { useEffect, useState } from 'react'
-import {
-  Check,
-  ExternalLink,
-  Minus,
-  MonitorPlay,
-  Pause,
-  Play,
-  Plus,
-  RotateCcw,
-  RotateCw,
-  ScanLine,
-  Unplug,
-  X,
-} from 'lucide-react'
+import { Check, Minus, Pause, Play, Plus, RotateCcw, RotateCw, X } from 'lucide-react'
 import { active, canControl, holds } from '@samecouch/sync-core/room'
-import { keyFor } from '../shared'
-import { formatTime, currentTab, requestHost } from './api'
+import { hasOtherPlayer } from './source'
+import { formatTime, requestHost } from './api'
 import { type Controls, Switch } from './common'
 
 function useMediaClock(s: Controls['session']) {
@@ -35,12 +22,19 @@ function useMediaClock(s: Controls['session']) {
   )
 }
 
-export function Watch({ session: s, run }: Controls) {
+export function Watch(props: Controls) {
+  const s = props.session
+  if (!s.room.anchor || (!s.selected && !s.proposed && !hasOtherPlayer(s))) return null
+  return <Playback key={s.room.episode} {...props} />
+}
+
+function Playback({ session: s, run }: Controls) {
   const { room } = s
   const current = useMediaClock(s)
   const anchor = room.anchor
   const [draft, setDraft] = useState<number>()
   if (!anchor) return null
+  const title = s.selected?.label || anchor.title || 'Shared video'
   const allowed = canControl(room, s.host) && s.connection === 'online'
   const waiting = holds(room)
     .map((m) => m.name)
@@ -60,9 +54,15 @@ export function Watch({ session: s, run }: Controls) {
   }
   return (
     <section className="player" aria-label="Playback">
-      <h1 className="media-title" title={anchor.title}>
-        {anchor.title || 'Shared video'}
+      <h1 className="media-title" title={title}>
+        {!s.selected && 'Room · '}
+        {title}
       </h1>
+      {s.selected && s.selected.mediaId !== anchor.mediaId && (
+        <p className="hint truncate" title={anchor.title}>
+          Room timeline · {anchor.title}
+        </p>
+      )}
       <div className="timeline flex items-center gap-2">
         <span>{formatTime(draft ?? current)}</span>
         <input
@@ -167,157 +167,6 @@ export function Watch({ session: s, run }: Controls) {
   )
 }
 
-export function Attachment({ session: s, run }: Controls) {
-  const [picker, setPicker] = useState(false)
-  const [warning, setWarning] = useState('')
-  const attach = async (manual = false) => {
-    setWarning('')
-    setPicker(manual)
-    const tabId = await currentTab()
-    if (tabId < 0) {
-      setWarning('Select a video tab.')
-      return
-    }
-    run({ action: manual ? 'pick' : 'attach', tabId })
-  }
-  const request = async (host: string) => {
-    try {
-      if (await requestHost(host)) await attach(picker)
-      else setWarning('Access declined. Choose another player or retry.')
-    } catch {
-      setWarning('Click SameCouch in the video tab’s toolbar, then retry.')
-    }
-  }
-  const selected = s.selected
-  const canPlay = s.connection === 'online'
-  const source = selected?.title?.split(' · ')[0] || selected?.label
-  const destination = URL.parse(s.room.anchor?.mediaUrl ?? '')?.hostname
-  return (
-    <section className="attachment grid gap-2" aria-label="Video source">
-      {!selected && s.canReopen && (
-        <button className="link flex items-center gap-1" onClick={() => run({ action: 'reopen' })}>
-          <ExternalLink size={13} />
-          Open shared episode{destination ? ' on ' + destination : ''}
-        </button>
-      )}
-      <div className="flex items-center gap-1">
-        {selected && (
-          <span
-            className="attached flex items-center gap-2 grow"
-            title={selected.title}
-            data-testid="attached"
-          >
-            <MonitorPlay size={15} />
-            <span className="truncate">{source}</span>
-          </span>
-        )}
-        <button
-          className={selected ? 'quiet' : 'button primary grow'}
-          data-testid="share"
-          disabled={!canPlay || s.searching}
-          onClick={() => void attach()}
-        >
-          {s.searching
-            ? 'Searching…'
-            : selected
-              ? 'Use current tab'
-              : s.room.anchor
-                ? 'Attach my video'
-                : 'Share current video'}
-        </button>
-        <button
-          className={selected ? 'icon' : 'icon outline'}
-          data-testid="choose"
-          aria-expanded={picker}
-          aria-label="Choose a video manually"
-          title="Choose a video manually"
-          disabled={!canPlay}
-          onClick={() => {
-            if (picker) {
-              setPicker(false)
-              run({ action: 'cancel-scan' })
-            } else void attach(true)
-          }}
-        >
-          <ScanLine size={16} />
-        </button>
-        {selected && (
-          <button
-            className="icon"
-            title="Detach player"
-            aria-label="Detach"
-            onClick={() => run({ action: 'detach' })}
-          >
-            <Unplug size={15} />
-          </button>
-        )}
-      </div>
-      {!s.room.anchor && !selected && (
-        <p className="hint">Shares the page title and link with the room.</p>
-      )}
-      {picker && (
-        <div className="grid gap-1">
-          {s.candidates.length === 0 && !s.searching && <p>Start a video to select it.</p>}
-          {s.candidates.map((p) => (
-            <button
-              key={keyFor(p)}
-              className="candidate"
-              disabled={!!selected && p.usable === false}
-              onClick={() => {
-                run({ action: 'select', player: keyFor(p) })
-                setPicker(false)
-              }}
-            >
-              {p.title || 'Player'} · {p.usable === false ? 'Loading' : formatTime(p.duration)}
-            </button>
-          ))}
-        </div>
-      )}
-      {(picker || !selected) &&
-        s.scanHosts.map((host) => (
-          <button key={host} className="link" onClick={() => void request(host)}>
-            Allow player on {new URL(host).host}
-          </button>
-        ))}
-      {s.proposed && (
-        <div className="notice grid gap-2">
-          <strong>Next · {s.proposed.title}</strong>
-          {s.confirmedNext ? (
-            <p>Waiting for everyone to finish.</p>
-          ) : (
-            <button
-              className="link"
-              disabled={!canPlay}
-              onClick={() => run({ action: 'accept-next' })}
-            >
-              {s.localNext || s.presence === 'ended'
-                ? 'Confirm next episode'
-                : 'Finish early and join next'}
-            </button>
-          )}
-          {s.alternative && (
-            <button
-              className="link"
-              disabled={!canPlay}
-              onClick={() => run({ action: 'match-next' })}
-            >
-              Match my copy to {s.alternative.title}
-            </button>
-          )}
-          <button className="link" onClick={() => run({ action: 'decline-next' })}>
-            Watch on my own
-          </button>
-        </div>
-      )}
-      {(warning || s.detail || (s.notice && !s.proposed)) && (
-        <p className="notice" role="status">
-          {warning || s.detail || s.notice}
-        </p>
-      )}
-    </section>
-  )
-}
-
 export function Settings({ session: s, run }: Controls) {
   const [permission, setPermission] = useState('')
   const online = s.connection === 'online'
@@ -343,7 +192,7 @@ export function Settings({ session: s, run }: Controls) {
         Couch mode{' '}
         <span className="secondary">{s.room.couch ? 'Wait for everyone' : 'Solo catch-up'}</span>
       </Switch>
-      {s.room.anchor && (
+      {(s.selected || s.proposed) && (
         <Switch
           testId="follow"
           on={s.follow}
@@ -388,11 +237,6 @@ export function Settings({ session: s, run }: Controls) {
             </button>
           )}
           {permission && <p>{permission}</p>}
-          {canControl(s.room, s.host) && (
-            <button className="link block" onClick={() => run({ action: 'switch' })}>
-              Share as a new episode
-            </button>
-          )}
         </details>
       )}
     </section>

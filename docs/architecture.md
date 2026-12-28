@@ -78,6 +78,16 @@ The **anchor** records a position, rate, server timestamp and playing state. Bet
 
 A detected ad isolates the affected player from room commands. In Couch mode the others can wait while it plays. A replacement player gets a new selection identifier so that events from a retired player cannot take over. See [markers, insert mapping and manual alignment](playback.md#ad-and-player-changes).
 
+### Which video is active?
+
+The room remembers the shared timeline. Each participant separately selects one local player. Closing a tab clears the local player immediately. The panel hides the old timeline when no other player or pending next episode needs it. When someone else is still watching, the panel labels the shared video **Room**. With a different cut attached, the main heading names the local video and **Room timeline** identifies the shared clock.
+
+The [picker](../apps/extension/src/sidepanel/picker.tsx) lists accessible tab titles locally and asks for players on the expanded tab. A preview outlines one element briefly. Playback scores rank automatic choices. Manual rows keep discovery order. A known alternative on the same page cannot inherit control when the chosen player disappears.
+
+**Sync my copy** binds a player to the current clock. **Share current video** proposes a new timeline using the chosen player’s own time, duration, rate and play state. For a manual selection, the [selector](../apps/extension/src/offscreen/selection.ts) samples the chosen player again. The [session](../apps/extension/src/offscreen/session.ts) waits for the relay to order the change before binding it. A late seek for the previous episode cannot reach the destination.
+
+**Open and sync** is an explicit request tied to one room, one tab and one expected page. Chrome may withhold the address until the viewer clicks the toolbar icon. A different destination, expired request, newer selection or room change cancels the attempt. Switching focus never shares a video.
+
 ## Next episode
 
 A viewer opts in to share the next link. The room advances when the active viewers finish or agree on a compatible successor. A site recommendation alone is insufficient. See [episode transitions](playback.md#next-episode).

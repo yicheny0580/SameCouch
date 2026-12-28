@@ -3,7 +3,7 @@ import type { Credentials, RoomOptions } from '@samecouch/protocol'
 import type * as Protocol from '@samecouch/protocol'
 import type { Operation, Payload } from '@samecouch/protocol/messages'
 import { EMPTY_ROOM_MS } from '@samecouch/sync-core/room'
-import type { Player, RouterMessage } from '../shared'
+import { keyFor, type Player, type RouterMessage } from '../shared'
 import type { Report } from '../types'
 import { Session } from './session'
 
@@ -167,6 +167,203 @@ function setup() {
 }
 
 describe('room-to-player coordination', () => {
+  it('closes the picker without restarting the room when the checked player is selected again', async () => {
+    const { session, episode, peer } = setup()
+    peer()
+    const original = session.view().selected
+    const report = () =>
+      session.handle({
+        type: 'frame',
+        source: video,
+        tab: { tabId: video.tabId, page, title: 'First' },
+        message: { to: 'sw', type: 'candidates', videos: [video] },
+      })
+    for (const share of [true, false]) {
+      await session.action({ action: 'pick', tabId: video.tabId })
+      report()
+      await session.action({ action: 'select', player: keyFor(video), episode, share })
+      report()
+      wire.acknowledge()
+      expect(session.room.episode).toBe(episode)
+      expect(session.view().selected?.generation).toBe(original?.generation)
+      expect(session.view().picking).toBe(false)
+      expect(session.room.members[friend]?.state).toBe('ready')
+    }
+  })
+
+  it('does not inherit a different player on a multi-video page when a peer shares again', () => {
+    const { session, peer, episode, route } = setup()
+    peer()
+    session.handle({
+      type: 'frame',
+      source: video,
+      tab: { tabId: 2, page, title: 'Two videos' },
+      message: {
+        to: 'sw',
+        type: 'candidates',
+        videos: [video, { ...video, videoId: 'second' }],
+      },
+    })
+    route.mockClear()
+    wire.deliver(
+      {
+        kind: 'media',
+        episode,
+        media: { mediaId: video.mediaId, mediaUrl: page, title: 'Two videos', duration: 204 },
+        position: 5,
+        rate: 1,
+        playing: true,
+      },
+      friend,
+    )
+    expect(session.view().selected).toBeUndefined()
+    expect(route.mock.calls.some(([m]) => m.type === 'driver' && m.message.type === 'sync')).toBe(
+      false,
+    )
+  })
+
+  it('does not leave a phantom active player if the target closes before the share is accepted', async () => {
+    const { session, episode, tick } = setup()
+    await session.action({ action: 'detach' })
+    wire.acknowledge()
+    await session.action({ action: 'share', episode, tabId: 7 })
+    session.handle({
+      type: 'frame',
+      source: { tabId: 7, documentId: 'new', frameId: 0 },
+      tab: { tabId: 7, page: next, title: 'Second' },
+      message: { type: 'candidates', to: 'sw', videos: [video] },
+    })
+    vi.advanceTimersByTime(250)
+    expect(session.view().sharing).toBe(true)
+    session.handle({ type: 'tab', tabId: 7, event: 'closed' })
+    wire.acknowledge()
+    expect(session.view().selected).toBeUndefined()
+    tick(2100)
+    expect(session.room.anchor?.playing).toBe(false)
+    expect(session.room.emptySince).not.toBeNull()
+  })
+
+  it('does not send the new clock to the old video when a chosen player stops loading before acceptance', async () => {
+    const { session, episode, route } = setup()
+    await session.action({ action: 'share', episode, tabId: 7 })
+    const report = (usable: boolean) =>
+      session.handle({
+        type: 'frame',
+        source: { tabId: 7, documentId: 'new', frameId: 0 },
+        tab: { tabId: 7, page: next, title: 'Second' },
+        message: { type: 'candidates', to: 'sw', videos: [{ ...video, usable, time: 12 }] },
+      })
+    report(true)
+    vi.advanceTimersByTime(250)
+    expect(session.view().sharing).toBe(true)
+    report(false)
+    route.mockClear()
+    wire.acknowledge()
+    expect(session.room.anchor?.title).toBe('Second')
+    expect(session.view().selected).toBeUndefined()
+    expect(session.view().sharing).toBe(false)
+    expect(route.mock.calls.some(([m]) => m.type === 'driver' && m.message.type === 'sync')).toBe(
+      false,
+    )
+  })
+
+  it('ignores a late response to an open request after a manual choice, detach or a room change', async () => {
+    const { session, route, episode } = setup()
+    session.handle({ type: 'tab', tabId: 2, event: 'closed' })
+    async function request(expected = page) {
+      await session.action({ action: 'reopen' })
+      const result = route.mock.lastCall?.[0]
+      if (result?.type !== 'open') throw new Error('Expected the user-approved tab request')
+      expect(result.url).toBe(expected)
+      return { type: 'opened', roomId: session.id, request: result.request, tabId: 11 } as const
+    }
+    const first = await request()
+    expect(session.view().opening).toBe(true)
+    const calls = route.mock.calls.length
+    await session.action({ action: 'reopen' })
+    expect(route).toHaveBeenCalledTimes(calls)
+    await session.action({ action: 'pick', tabId: 15 })
+    session.handle(first)
+    expect(session.view().opening).toBe(false)
+    expect(session.selection.scanTab).toBe(15)
+    await session.action({ action: 'cancel-scan' })
+    const second = await request()
+    await session.action({ action: 'detach' })
+    session.handle(second)
+    expect(session.selection.scanTab).toBeUndefined()
+    const third = await request()
+    wire.deliver({
+      kind: 'media',
+      episode,
+      media: { mediaId: 'web:' + next, mediaUrl: next, duration: 204, title: 'Another' },
+      position: 0,
+      rate: 1,
+      playing: false,
+    })
+    session.handle(third)
+    expect(session.selection.scanTab).toBeUndefined()
+    const last = await request(next)
+    session.handle({ ...last, roomId: 'another room' })
+    expect(session.selection.scanTab).toBeUndefined()
+    session.handle(last)
+    expect(session.selection.scanTab).toBe(11)
+    expect(session.view().opening).toBe(true)
+    session.handle({ type: 'tab', tabId: 11, event: 'visible', page: next })
+    expect(session.view().opening).toBe(false)
+  })
+
+  it('shares a different tab from its own clock after close, even during a late room seek', async () => {
+    const { session, route, episode } = setup()
+    await session.action({ action: 'offset', value: 1 })
+    session.handle({ type: 'tab', tabId: video.tabId, event: 'closed' })
+    expect(session.view().selected).toBeUndefined()
+    const page = 'https://other.example/play/42'
+    const source = { tabId: 7, frameId: 0, documentId: 'second' }
+    session.handle({ type: 'tab', tabId: 7, event: 'visible', page })
+    expect(session.selection.scanTab).toBeUndefined()
+    await session.action({ action: 'share', tabId: 7, episode })
+    const candidate = {
+      ...video,
+      ...source,
+      page,
+      mediaId: 'web:' + page,
+      time: 3,
+      paused: true,
+      duration: 640,
+    }
+    route.mockClear()
+    session.handle({
+      type: 'frame',
+      source,
+      tab: { tabId: 7, page, title: 'Second video' },
+      message: { type: 'candidates', to: 'sw', videos: [candidate] },
+    })
+    vi.advanceTimersByTime(250)
+    wire.deliver({ kind: 'seek', episode, position: 99 })
+    expect(wire.sent).toContainEqual(
+      expect.objectContaining({ kind: 'media', position: 3, playing: false }),
+    )
+    expect(route.mock.calls.some(([m]) => m.type === 'driver' && m.message.type === 'sync')).toBe(
+      false,
+    )
+    wire.acknowledge()
+    expect(session.view().selected?.tabId).toBe(7)
+    expect(session.room.anchor).toMatchObject({
+      title: 'Second video',
+      mediaId: candidate.mediaId,
+      duration: 640,
+      playing: false,
+    })
+    expect(session.view().current).toBe(3)
+    expect(session.view().offset).toBe(0)
+    expect(route).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: expect.objectContaining(source),
+        message: expect.objectContaining({ type: 'sync', target: 3, playing: false }),
+      }),
+    )
+  })
+
   it('exposes an ad-only wait while play is intended and cancels it on an explicit pause or stall', () => {
     const { session, route, episode, peer } = setup()
     peer()

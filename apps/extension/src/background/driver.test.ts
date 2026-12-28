@@ -113,12 +113,31 @@ describe('trusted browser boundaries', () => {
     'https://example.org/x.m3u8',
     'https://example.org/j/key#k=secret',
   ])('never opens an unsafe or noncanonical address %s', async (bad) => {
-    await route({ to: 'router', type: 'open', url: bad }, deliver)
+    await route({ to: 'router', type: 'open', url: bad, roomId: 'r', request: 'one' }, deliver)
     expect(create).not.toHaveBeenCalled()
   })
   it('can open a shared episode on an explicit request', async () => {
-    await route({ to: 'router', type: 'open', url }, deliver)
+    create.mockResolvedValueOnce({ id: 17 })
+    get.mockResolvedValueOnce({ url, status: 'complete' })
+    await route({ to: 'router', type: 'open', url, roomId: 'r', request: 'one' }, deliver)
     expect(create).toHaveBeenCalledWith({ url })
+    expect(deliver.mock.calls).toEqual([
+      [{ type: 'opened', roomId: 'r', request: 'one', tabId: 17 }],
+      [{ type: 'tab', tabId: 17, event: 'visible', page: url }],
+    ])
+  })
+  it('waits for activeTab on a newly opened site without reading or injecting other tabs', async () => {
+    create.mockResolvedValueOnce({ id: 19 })
+    get.mockResolvedValueOnce({ status: 'complete' })
+    await route({ to: 'router', type: 'open', url, roomId: 'r', request: 'two' }, deliver)
+    expect(deliver).toHaveBeenCalledExactlyOnceWith({
+      type: 'opened',
+      roomId: 'r',
+      request: 'two',
+      tabId: 19,
+    })
+    expect(get).toHaveBeenCalledExactlyOnceWith(19)
+    expect(executeScript).not.toHaveBeenCalled()
   })
   it('only advances a matching finished tab and recovers an already changed one in place', async () => {
     const message = { to: 'router', type: 'advance', roomId: 'r', tabId: 3, previous, url } as const

@@ -19,6 +19,7 @@ function install(scope: IsolatedWindow): void {
   let suspended = false
   let closed = false
   let retiredThrough = -1
+  let highlight: Animation | undefined
   const listeners = new AbortController()
   const catalogue = new Catalogue(
     (videos) => send({ to: 'sw', type: 'candidates', videos }),
@@ -106,6 +107,15 @@ function install(scope: IsolatedWindow): void {
     if (message.type === 'release') close()
     if (message.type === 'observe') observe()
     if (message.type === 'scan') scan()
+    if (message.type === 'highlight') {
+      highlight?.cancel()
+      const video = message.videoId ? catalogue.find(message.videoId)?.video : undefined
+      // The browser removes this outline even if the panel disappears without a blur.
+      highlight = video?.animate(
+        { outline: ['4px solid #b7a5ff', '4px solid #7658ec'], outlineOffset: ['-5px', '-5px'] },
+        { duration: 1200, iterations: 3, direction: 'alternate' },
+      )
+    }
     if (message.type === 'unbind') {
       if (
         (!message.videoId || driver?.entry.id === message.videoId) &&
@@ -156,6 +166,7 @@ function install(scope: IsolatedWindow): void {
 
   function close(): void {
     if (closed) return
+    highlight?.cancel()
     closed = true
     unbind(false)
     listeners.abort()

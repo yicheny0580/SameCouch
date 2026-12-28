@@ -44,7 +44,11 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 ## Documentation and handoff
 
-[D160 onward](decisions/07-documentation.md) explain the reading paths, historical evidence and offline checks.
+[D160–D164](decisions/07-documentation.md) explain the reading paths, historical evidence and offline checks.
+
+## Choosing and changing videos
+
+[D165 onward](decisions/08-video-selection.md) cover closed tabs, room playback, the video picker and regression checks.
 
 ## Component decisions
 

@@ -19,7 +19,7 @@ pnpm dev:dual
 
 Two temporary Chromium profiles open the same test movie. Open SameCouch from the toolbar in each one.
 
-1. **Left** — Choose **Create room**, **Share current video**, then **Copy invite**.
+1. **Left** — Choose **Create room and share video**, then **Copy invite**.
 2. **Right** — Paste into **Invite link or code**, choose **Join**, then **Attach my video**.
 3. Play on the left. Pause on the right. Both clocks should stop together. If Chrome blocks playback, choose **Click to play** on the affected video. Refresh one video and check that it returns to the room.
 
@@ -27,7 +27,7 @@ Closing either browser ends the demo. The local relay is reachable only on this 
 
 ## Using the controls
 
-The [viewer guide](docs/watch.md) covers permissions, ads, different intros, closed tabs and the next episode. Everyone can control playback by default. The room creator can turn on **Host-only controls**.
+The [viewer guide](docs/watch.md) covers permissions, ads, different intros, closed tabs and the next episode. Try [the two-person checks](docs/watch.md#try-it-with-a-friend) to see shared controls and host-only playback.
 
 ## How it works
 

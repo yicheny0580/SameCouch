@@ -48,6 +48,7 @@ export interface DriverSync {
 }
 export type DriverMessage =
   | DriverSync
+  | { to: 'driver'; type: 'highlight'; videoId?: string }
   | { to: 'driver'; type: 'scan' }
   | { to: 'driver'; type: 'release' }
   | { to: 'driver'; type: 'observe' }

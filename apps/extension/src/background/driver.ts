@@ -131,7 +131,14 @@ export async function route(msg: RouterMessage, deliver: (input: Input) => Promi
       break
     case 'open': {
       const url = shareLink(canonicalMediaId(msg.url))
-      if (url && msg.url === url) await chrome.tabs.create({ url })
+      if (!url || msg.url !== url) break
+      const tab = await chrome.tabs.create({ url }).catch(() => undefined)
+      await deliver({ type: 'opened', roomId: msg.roomId, request: msg.request, tabId: tab?.id })
+      if (!tab?.id) break
+      // A cached document can finish loading before the session receives its tab ID.
+      const loaded = await chrome.tabs.get(tab.id).catch(() => undefined)
+      if (loaded?.url && !loaded.pendingUrl && loaded.status === 'complete')
+        await deliver({ type: 'tab', tabId: tab.id, event: 'visible', page: loaded.url })
       break
     }
     case 'advance': {

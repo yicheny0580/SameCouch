@@ -68,6 +68,26 @@ async function frame() {
   return { sync, inject, receive, video, pause, runtime, messages }
 }
 
+it('outlines one local candidate temporarily without changing playback or reporting an action', async () => {
+  const { receive, video, messages, sync } = await frame()
+  const cancel = vi.fn()
+  const animate = vi.fn(() => ({ cancel }))
+  Object.defineProperty(video, 'animate', { value: animate })
+  const intent = { to: 'driver', type: 'highlight', videoId: sync.videoId } as const
+  receive(intent, 'other')
+  receive({ ...intent, videoId: 'missing' })
+  expect(animate).not.toHaveBeenCalled()
+  receive(intent)
+  expect(animate).toHaveBeenCalledTimes(1)
+  receive({ to: 'driver', type: 'highlight' })
+  expect(cancel).toHaveBeenCalledTimes(1)
+  receive(intent)
+  receive({ to: 'driver', type: 'release' })
+  expect(cancel).toHaveBeenCalledTimes(2)
+  expect(video.currentTime).toBe(0)
+  expect(messages.some((m) => m.type === 'report')).toBe(false)
+})
+
 it('deduplicates injection and rejects wrong senders, stale selections and late unload actions', async () => {
   const { runtime, messages, sync, inject, receive, video, pause } = await frame()
   expect(await inject()).toBe(sync.videoId)

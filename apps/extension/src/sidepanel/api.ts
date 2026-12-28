@@ -1,5 +1,7 @@
+import { canonicalMediaId } from '@samecouch/protocol'
 import type { Intent, PanelMessage, PanelState } from '../shared'
 declare const SAMECOUCH_LOCAL: boolean
+declare const SAMECOUCH_JOIN: string
 
 export function send(intent: Intent, roomId?: string) {
   return chrome.runtime.sendMessage({
@@ -19,11 +21,22 @@ export function listen(update: (snapshot: PanelState) => void) {
   return () => chrome.runtime.onMessage.removeListener(receive)
 }
 
-export async function currentTab(): Promise<number> {
+export type VideoTab = { tabId: number; page?: string }
+
+export function videoPage(url?: string) {
+  if (!url || URL.parse(url)?.origin === SAMECOUCH_JOIN) return
+  return canonicalMediaId(url) || undefined
+}
+
+export async function currentTab(): Promise<VideoTab> {
   const id = SAMECOUCH_LOCAL ? Number(new URL(location.href).searchParams.get('tabId')) : 0
-  if (id > 0) return id
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-  return tab?.id ?? -1
+  const tab =
+    id > 0
+      ? await chrome.tabs.get(id).catch(() => undefined)
+      : (await chrome.tabs.query({ active: true, currentWindow: true }))[0]
+  const tabId = tab?.id ?? -1
+  const page = videoPage(tab?.url)
+  return page ? { tabId, page } : { tabId }
 }
 
 export async function requestHost(pattern: string) {

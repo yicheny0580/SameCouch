@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { launchProfile, openPublicPlayer, triggerAction, waitForServices } from './chromium'
-import { connect, measureGap } from './friends'
+import { connect, measureGap, openPanel } from './friends'
 
 // Only public pages, temporary profiles and a local room. No login, network interception,
 // site mocks, ad controls or changes to browser policy. Ambiguous results fail the check.
@@ -173,6 +173,62 @@ async function advancePart(left: Page, right: Page, host: Page, guest: Page) {
   await pausedAt([a, b], Number(await slider.inputValue()))
   await host.getByTestId('leave').click()
 }
+
+test('Bilibili to Kubb · close the first tab and share the other site from its own clock', async ({
+  headless,
+}) => {
+  await waitForServices()
+  const context = await launchProfile(headless, undefined, true)
+  try {
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
+    const first = context.pages()[0] ?? (await context.newPage())
+    await openPublicPlayer(first, sites.Bilibili)
+    await triggerAction(first, worker)
+    const { panel: original } = await connect(first, 'Mia')
+    await confirmedMedia(original, 'bili:BV1Fb4111732:1')
+    if (await original.getByTestId('pause').isVisible()) await original.getByTestId('pause').click()
+    const slider = original.getByTestId('seek')
+    await slider.fill('42')
+    await slider.press('Enter')
+    await expect(slider).toHaveValue('42')
+    await first.close()
+    await expect(original.getByTestId('attached')).toHaveCount(0)
+    await expect(original.getByRole('region', { name: 'Playback' })).toHaveCount(0)
+
+    const next = await context.newPage()
+    await openPublicPlayer(next, sites.Kubb)
+    await triggerAction(next, worker)
+    const video = next.locator('video:visible').first()
+    await video.evaluate((el) => (el as HTMLVideoElement).pause())
+    const before = await media(video)
+    expect(before.decoded && before.paused).toBe(true)
+    expect(Math.abs(before.time - 42)).toBeGreaterThan(5)
+    const panel = await openPanel(next)
+    await expect(panel.getByRole('region', { name: 'Playback' })).toHaveCount(0)
+    await panel.getByRole('button', { name: 'Share current video' }).click()
+    await confirmedMedia(panel, 'web:' + sites.Kubb)
+    await expect(panel.getByTestId('attached')).toContainText('kubb.tv')
+    await expect
+      .poll(
+        async () =>
+          (await panel.locator('.media-title').innerText()) ===
+          (await next.title()).trim().slice(0, 160),
+      )
+      .toBe(true)
+    await expect
+      .poll(async () => Number(await panel.getByTestId('seek').inputValue()))
+      .toBeCloseTo(before.time, 0)
+    await pausedAt([video], before.time)
+    await expect
+      .poll(async () => Number(await panel.getByTestId('seek').getAttribute('max')))
+      .toBeCloseTo(before.duration, 0)
+    await panel.getByRole('button', { name: 'Forward 10 seconds' }).click()
+    await pausedAt([video], before.time + 10)
+    await original.getByTestId('leave').click()
+  } finally {
+    await context.close()
+  }
+})
 
 for (const [name, url] of Object.entries(sites)) {
   const autoplay = name === 'Bilibili autoplay'

@@ -8,7 +8,8 @@ import { listen, send } from './api'
 import { Welcome } from './welcome'
 import { Access } from './access'
 import { Chat, Invite, People } from './social'
-import { Alignment, Attachment, Settings, Watch } from './watch'
+import { Alignment, Settings, Watch } from './watch'
+import { Attachment, hasOtherPlayer } from './source'
 
 function App() {
   const [snapshot, update] = useState<PanelState>({ to: 'panel', sessions: [], busy: false })
@@ -83,13 +84,14 @@ function App() {
             >
               {snapshot.sessions.map((s, i) => (
                 <option key={s.id} value={s.id}>
-                  {i + 1} · {s.room.anchor?.title || s.name}
+                  {i + 1} ·{' '}
+                  {s.selected?.label || (hasOtherPlayer(s) && s.room.anchor?.title) || s.name}
                 </option>
               ))}
             </select>
           )}
+          <Attachment key={active.room.episode} session={active} run={run} />
           <Watch session={active} run={run} />
-          <Attachment session={active} run={run} />
           {active.selected && <Alignment session={active} run={run} />}
           <Settings session={active} run={run} />
           <People session={active} run={run} />

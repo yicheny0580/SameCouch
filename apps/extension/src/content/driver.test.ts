@@ -661,7 +661,7 @@ describe('frame discovery', () => {
     return { catalogue, publish, rescan, retire }
   }
 
-  it('ranks a visible stream above hidden and 1px previews before metadata loads', () => {
+  it('scores the visible stream above hidden and 1px previews without reordering the picker', () => {
     const tiny = movie()
     const hidden = movie()
     const main = movie()
@@ -672,12 +672,14 @@ describe('frame discovery', () => {
       player.state.duration = Number.NaN
       player.state.readyState = 0
     }
-    const { publish } = discover()
-    expect(publish.mock.lastCall?.[0]).toMatchObject([
+    const { publish, catalogue } = discover()
+    const candidates = publish.mock.lastCall?.[0]
+    expect(candidates).toMatchObject([
+      { score: -100 },
+      { score: -100 },
       { score: 32, usable: false },
-      { score: -100 },
-      { score: -100 },
     ])
+    expect(catalogue.find(candidates[2].videoId)?.video).toBe(main.video)
   })
 
   it('updates transfer readiness when metadata loads or media fails after discovery', () => {

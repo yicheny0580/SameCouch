@@ -4,6 +4,7 @@ import { connect } from 'node:tls'
 import { expect, test, type BrowserContext } from '@playwright/test'
 import { localIdentity, owner, site } from '../apps/worker/test/local-identity'
 import { baseURL, triggerAction } from './chromium'
+import { movie, position } from './friends'
 import { nativePanel } from './native-panel'
 import { previewInvitation, previewProfile } from './preview'
 
@@ -132,6 +133,24 @@ test('one reviewer signs in twice and joins a room in two clean profiles', async
           .evaluate((video) => (video as HTMLVideoElement).currentTime),
       )
       .toBeCloseTo(74, 1)
+    // This manifest has no loopback grants. A link is consent to open that
+    // episode, but cannot give SameCouch access to the newly created tab.
+    const next = await first.newPage()
+    await next.goto(baseURL.replace('localhost', '127.0.0.1') + '/strict-csp')
+    await triggerAction(next, a.worker)
+    await host.click('share-new')
+    await expect.poll(() => friend.visible('attached')).toBe(false)
+    await next.getByTestId('fixture-seek').click()
+    await expect.poll(() => position(movie(next))).toBeCloseTo(74, 1)
+    const [opened] = await Promise.all([second.waitForEvent('page'), friend.click('reopen')])
+    await expect(opened).toHaveURL(next.url())
+    await expect(movie(opened)).toHaveJSProperty('readyState', 4)
+    await expect.poll(() => friend.visible('reopen')).toBe(false)
+    expect(await friend.visible('attached')).toBe(false)
+    expect(await position(movie(opened))).toBe(0)
+    await triggerAction(opened, b.worker)
+    await expect.poll(() => friend.visible('attached')).toBe(true)
+    await expect.poll(() => position(movie(opened))).toBeCloseTo(74, 1)
     await friend.click('leave')
     await host.click('leave')
     await b.page.goto(site + '/account')

@@ -122,21 +122,23 @@ export async function openPanel(page: Page) {
   await page.bringToFront()
   const context = page.context()
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
-  const panelOpened = context.waitForEvent('page', (p) => p.url().includes('sidepanel.html?tabId='))
-  await worker.evaluate(async (url) => {
-    // A separate popup can stay focused even after CDP brings a player to the front.
-    const tabs = (await chrome.tabs.query({})).filter((tab) => tab.url === url)
-    const tab = tabs.length === 1 ? tabs[0] : undefined
-    if (!tab?.id) throw new Error('Expected one player at this fixture URL')
-    await chrome.windows.create({
-      type: 'popup',
-      width: 420,
-      height: 800,
-      focused: true,
-      url: chrome.runtime.getURL('sidepanel.html?tabId=' + tab.id),
-    })
-  }, page.url())
-  const panel = await panelOpened
+  const [panel] = await Promise.all([
+    context.waitForEvent('page', (p) => p.url().includes('sidepanel.html?tabId=')),
+    worker.evaluate(async () => {
+      // Each disposable profile has one normal window. Ignore the panel popups.
+      // Two tabs can have identical URLs and a site can redirect mid-navigation.
+      const tabs = await chrome.tabs.query({ active: true, windowType: 'normal' })
+      const tab = tabs.length === 1 ? tabs[0] : undefined
+      if (!tab?.id) throw new Error('Expected one active tab in the test window')
+      await chrome.windows.create({
+        type: 'popup',
+        width: 420,
+        height: 800,
+        focused: true,
+        url: chrome.runtime.getURL('sidepanel.html?tabId=' + tab.id),
+      })
+    }),
+  ])
   await panel.waitForURL('chrome-extension://*/sidepanel.html?*')
   return panel
 }

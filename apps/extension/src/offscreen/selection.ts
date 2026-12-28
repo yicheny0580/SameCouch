@@ -3,16 +3,25 @@ import { type FrameAddress, type Player, type Selected, type TabInfo, keyFor } f
 import type { Candidate, DriverMessage } from '../types'
 import { playerFor, successor } from './media'
 
-type Mode = 'attach' | 'recover' | 'pick'
+type Mode = 'attach' | 'share' | 'recover' | 'pick'
 type Frame = { source: FrameAddress; players: Player[] }
 const recoveryMs = 10 * 60_000
 const scanLimitMs = 60_000
+
+function ambiguous(first: Player, second?: Player) {
+  if (!second) return false
+  return (
+    first.score - second.score < 8 ||
+    (first.usable && second.usable && first.duration > 120 && second.duration > 120)
+  )
+}
 
 export interface SelectionEffects {
   inject: (tabId: number) => void
   driver: (source: FrameAddress, message: DriverMessage) => void
   changed: () => void
   attached: (p: Selected, changedCut: boolean) => void
+  share: (p: Player) => void
   lost: () => void
   next: (p: Selected, recognized: boolean) => void
   withdraw?: (p: Selected) => void
@@ -36,13 +45,44 @@ export class Selection {
   private timeout?: ReturnType<typeof setTimeout>
   private deadline?: ReturnType<typeof setTimeout>
   private lastLost = 0
+  private highlighted?: Player
+  private offerKey?: string
+  private reading?: Player
+  private readonly alternatives = new Map<string, string>()
+  waitingForPage = false
 
   constructor(private readonly effects: SelectionEffects) {}
 
   get candidates() {
-    return Array.from(this.seen.values())
-      .flatMap((frame) => frame.players)
-      .sort((a, b) => b.score - a.score)
+    return Array.from(this.seen.values()).flatMap((frame) => frame.players)
+  }
+  get picking() {
+    return this.scanTab !== undefined && this.mode === 'pick' && !this.sharing
+  }
+  get requested() {
+    return this.scanTab !== undefined && this.mode !== 'recover'
+  }
+  get sharing() {
+    return !!this.reading || this.offerKey !== undefined
+  }
+  get multiple() {
+    return (
+      this.alternatives.size > 0 ||
+      (this.scanTab === this.current?.tabId &&
+        this.candidates.filter((p) => p.score >= 0).length > 1)
+    )
+  }
+  get offered() {
+    const player = this.offerKey
+      ? this.candidates.find((p) => keyFor(p) === this.offerKey)
+      : undefined
+    return this.current && player?.usable === false ? undefined : player
+  }
+  private rememberAlternatives(chosen: Player, players: Player[]) {
+    for (const p of players) {
+      const key = keyFor(p)
+      if (p.score >= 0 && key !== keyFor(chosen)) this.alternatives.set(key, p.documentId)
+    }
   }
   get watchedTab() {
     return this.current?.tabId ?? this.previous?.tabId
@@ -57,6 +97,22 @@ export class Selection {
     if (!prior || this.pending || this.mode !== 'recover' || this.scanTab !== prior.tabId) return
     if ('generation' in prior && typeof prior.generation === 'number')
       return { ...prior, generation: prior.generation }
+  }
+
+  /** The user opened the shared link. A toolbar grant may be needed before Chrome reports its URL. */
+  waitForPage(tabId: number, mediaId: string) {
+    this.stopScan()
+    this.scanTab = tabId
+    this.mode = 'attach'
+    this.expectedPage = mediaId
+    this.waitingForPage = true
+    this.limitScan()
+    this.effects.notice()
+    this.timeout = setTimeout(() => {
+      this.effects.notice('Click SameCouch in the new tab’s toolbar to sync.')
+      this.effects.changed()
+    }, 1200)
+    this.effects.changed()
   }
 
   scan(tabId: number, mode: Mode, expectedPage?: string) {
@@ -99,6 +155,17 @@ export class Selection {
     this.expectedPage = canonicalMediaId(current.page)
     // The selected tab may have replaced an iframe while a different tab was inspected.
     if (inspected !== current.tabId) this.effects.inject(current.tabId)
+  }
+
+  /** A preview is visual only. Never send a sync command to an unchosen player. */
+  highlight(key?: string) {
+    const next = this.picking && key ? this.candidates.find((p) => keyFor(p) === key) : undefined
+    const previous = this.highlighted
+    if (previous && (!next || keyFor(previous) !== keyFor(next))) {
+      this.effects.driver(previous, { to: 'driver', type: 'highlight' })
+    }
+    this.highlighted = next
+    if (next) this.effects.driver(next, { to: 'driver', type: 'highlight', videoId: next.videoId })
   }
 
   // The 2.5s hint is deliberately shorter than this absolute limit. A slow frame
@@ -146,6 +213,18 @@ export class Selection {
     event: 'closed' | 'discarded' | 'reloading' | 'visible' | 'scan',
     page?: string,
   ) {
+    if (this.waitingForPage && tabId === this.scanTab) {
+      if (event === 'visible' && page) {
+        if (canonicalMediaId(page) === this.expectedPage)
+          this.scan(tabId, 'attach', this.expectedPage)
+        else {
+          this.endSearch()
+          this.effects.notice('The new tab opened a different page. Choose a video.')
+          this.effects.changed()
+        }
+      } else if (event === 'closed' || event === 'discarded') this.cancelScan()
+      return
+    }
     if (event === 'scan') {
       if (this.scanTab === tabId || this.current?.tabId === tabId) this.effects.inject(tabId)
       return
@@ -175,6 +254,7 @@ export class Selection {
       this.expectedPage ??= id
       return
     }
+    if (this.scanTab !== undefined && this.mode !== 'recover') return
     if (!last || (this.current && this.current.tabId !== tabId)) return
     const oldPage = canonicalMediaId(last.page)
     const sameDocument = id === oldPage
@@ -192,6 +272,7 @@ export class Selection {
   }
 
   found(source: FrameAddress, tab: TabInfo, videos: Candidate[]) {
+    if (this.waitingForPage) return
     const { tabId, frameId, documentId } = source
     if (tabId !== tab.tabId || this.retired.has(documentId)) return
     if (tabId !== this.scanTab && tabId !== this.current?.tabId) return
@@ -209,14 +290,31 @@ export class Selection {
         (p) => p.videoId === this.current?.videoId && p.mediaId === this.current.mediaId,
       )
       if (!same) this.lose()
-      else if (same.score >= 0) {
-        if (same.duration) this.current.duration = same.duration
-        this.current.title = same.title
-        this.current.usable = same.usable
+      else {
+        // Remember only players seen alongside this one. A new document can
+        // still replace a retired iframe, even if it reported slightly earlier.
+        for (const [key, id] of this.alternatives) {
+          if (id === documentId) this.alternatives.delete(key)
+        }
+        this.rememberAlternatives(same, players)
+        if (same.score >= 0) {
+          if (same.duration) this.current.duration = same.duration
+          this.current.label = same.label
+          this.current.title = same.title
+          this.current.usable = same.usable
+        }
       }
     }
     if (this.scanTab !== tabId) return
     this.seen.set(frameId, { source, players })
+    if (this.reading?.documentId === documentId) {
+      const key = keyFor(this.reading)
+      this.reading = undefined
+      clearTimeout(this.timeout)
+      const fresh = players.find((p) => keyFor(p) === key)
+      if (fresh) this.choose(fresh, true)
+      else this.effects.notice('That video has changed. Choose another.')
+    }
     if (
       this.pending?.documentId === documentId &&
       !players.some((p) => p.videoId === this.pending?.videoId)
@@ -228,10 +326,11 @@ export class Selection {
   }
 
   private scheduleChoice() {
+    if (this.sharing) return
     if (this.candidates.some((p) => this.mode === 'pick' || p.score >= 0)) {
       clearTimeout(this.timeout)
       this.searching = false
-      if (this.mode !== 'pick' && (!this.current || this.mode === 'attach') && !this.chooseTimer) {
+      if (this.mode !== 'pick' && (!this.current || this.mode !== 'recover') && !this.chooseTimer) {
         // Allow asynchronously injected frames to report before selecting a player.
         this.chooseTimer = setTimeout(() => {
           this.chooseTimer = undefined
@@ -244,23 +343,36 @@ export class Selection {
   private best() {
     // An orphaned ad can still have the same canonical page key as the movie.
     const longCut = this.mode === 'recover' && (this.previous?.duration ?? 0) > 180
-    const list = this.candidates.filter(
-      (p) => p.score >= 0 && !(longCut && p.duration > 0 && p.duration <= 120),
-    )
+    const list = this.candidates
+      .filter((p) => p.score >= 0 && !(longCut && p.duration > 0 && p.duration <= 120))
+      .sort((a, b) => b.score - a.score)
     if (!list.length && longCut && !this.current && this.candidates.some((p) => p.score >= 0)) {
       this.effects.notice('Only a short clip is visible. Wait for the movie or choose a player.')
     }
     const [best] = list
     if (!best || this.mode === 'pick') return
-    if (this.mode === 'attach') {
-      this.bind(best)
+    if (this.mode === 'attach' || this.mode === 'share') {
+      if (ambiguous(best, list[1])) {
+        this.mode = 'pick'
+        this.effects.changed()
+        return
+      }
+      this.choose(best, this.mode === 'share')
       return
     }
     if (this.current || !this.previous || Date.now() - this.lastLost > recoveryMs) return
     const [first, second] = list.filter((p) => p.mediaId === this.previous?.mediaId)
     if (first) {
-      if (second && first.score - second.score < 8) {
-        this.effects.notice('Several videos match. Choose the one to follow.')
+      // A surviving sibling is not a replacement for the player that disappeared.
+      const sibling = this.alternatives.has(keyFor(first))
+      if (sibling || ambiguous(first, second)) {
+        this.mode = 'pick'
+        this.effects.notice(
+          sibling
+            ? 'Your video was removed. Choose another.'
+            : 'Several videos match. Choose the one to follow.',
+        )
+        this.effects.changed()
         return
       }
       this.bind(first)
@@ -272,10 +384,38 @@ export class Selection {
     }
   }
 
-  pick(key: string) {
-    const player = this.candidates.find((p) => keyFor(p) === key)
-    if (player) this.bind(player)
-    else this.effects.notice('That video has changed. Scan again.')
+  pick(key: string, share = false) {
+    const player = this.picking && this.candidates.find((p) => keyFor(p) === key)
+    if (!player) {
+      this.effects.notice('That video has changed. Scan again.')
+      return
+    }
+    if (!share || (this.current && player.usable === false)) {
+      this.bind(player)
+      return
+    }
+    // A playing candidate can be minutes beyond the snapshot used to render a row.
+    this.highlight()
+    this.reading = player
+    clearTimeout(this.timeout)
+    this.timeout = setTimeout(() => {
+      this.reading = undefined
+      this.effects.notice('The video stopped responding. Choose another.')
+      this.effects.changed()
+    }, 2500)
+    this.effects.driver(player, { to: 'driver', type: 'scan' })
+  }
+
+  private choose(player: Player, share: boolean) {
+    if (!share || (this.current && player.usable === false)) {
+      this.bind(player)
+      return
+    }
+    // Keep the old binding until the ordered room event accepts this choice.
+    // The new player must never see a seek from the preceding episode.
+    this.highlight()
+    this.offerKey = keyFor(player)
+    this.effects.share(player)
   }
 
   private select(player: Player): Selected {
@@ -289,6 +429,9 @@ export class Selection {
       this.effects.notice('Start the new video first. Your current player is still attached.')
       return
     }
+    this.highlight()
+    this.offerKey = undefined
+    this.reading = undefined
     const before = this.current ?? this.previous
     const changedCut =
       !!before &&
@@ -299,6 +442,8 @@ export class Selection {
     if (this.pending && keyFor(this.pending) === keyFor(player)) this.pending = undefined
     else this.withdraw()
     this.current = this.select(player)
+    this.alternatives.clear()
+    this.rememberAlternatives(player, this.candidates)
     this.previous = this.current
     this.scanTab = player.tabId
     this.expectedPage = canonicalMediaId(player.page)
@@ -348,6 +493,7 @@ export class Selection {
     this.withdraw()
     this.unbind(pause)
     this.previous = undefined
+    this.alternatives.clear()
     this.retired.clear()
   }
 
@@ -388,6 +534,10 @@ export class Selection {
   }
 
   private stopScan() {
+    this.highlight()
+    this.offerKey = undefined
+    this.reading = undefined
+    this.waitingForPage = false
     this.cancel()
     this.scanTab = undefined
     this.expectedPage = undefined

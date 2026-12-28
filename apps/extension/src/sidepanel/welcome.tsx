@@ -1,25 +1,35 @@
 import { useEffect, useState } from 'react'
-import type { PanelState } from '../shared'
+import type { PanelState, VideoPage } from '../shared'
 import type { Run } from './common'
+import { currentTab } from './api'
 
 declare const SAMECOUCH_JOIN: string
 
 export function Welcome({ state, run }: { state: PanelState; run: Run }) {
   const [name, setName] = useState('')
   const [invite, setInvite] = useState('')
+  const [warning, warn] = useState('')
   useEffect(() => {
     void chrome.storage.local.get('nickname').then(({ nickname }) => {
       if (typeof nickname === 'string') setName((value) => value || nickname)
     })
   }, [])
-  function enter(create: boolean) {
+  function enter(create: boolean, video?: VideoPage) {
     const nickname = name.trim() || 'Guest'
     void chrome.storage.local.set({ nickname })
     run(
       create
-        ? { action: 'create', name: nickname }
+        ? { action: 'create', name: nickname, video }
         : { action: 'join', name: nickname, value: invite.trim() },
     )
+  }
+  async function share() {
+    const { tabId, page } = await currentTab()
+    if (!page || tabId < 0) {
+      warn('Click SameCouch in the toolbar on your video tab first.')
+      return
+    }
+    enter(true, { tabId, page })
   }
   return (
     <main className="welcome">
@@ -41,13 +51,27 @@ export function Welcome({ state, run }: { state: PanelState; run: Run }) {
           />
         </label>
         <button
-          data-testid="create"
+          data-testid="create-share"
           disabled={state.busy}
           className="button primary w-full"
           type="button"
+          onClick={() => void share()}
+        >
+          Create room and share video
+        </button>
+        {warning && (
+          <p role="status" className="notice">
+            {warning}
+          </p>
+        )}
+        <button
+          data-testid="create"
+          disabled={state.busy}
+          className="quiet w-full mt-1"
+          type="button"
           onClick={() => enter(true)}
         >
-          Create room
+          Create empty room
         </button>
         <hr />
         <label htmlFor="invite-field">Invite link or code</label>
@@ -71,7 +95,8 @@ export function Welcome({ state, run }: { state: PanelState; run: Run }) {
           </button>
         </div>
         <p className="hint mt-3">
-          Room members see your name, playback status and messages.{' '}
+          Room members see your name, playback status and messages. Sharing adds the video title and
+          link.{' '}
           <a
             className="link"
             href={SAMECOUCH_JOIN + '/privacy.html'}

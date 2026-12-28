@@ -4,6 +4,21 @@
 
 The live suite asks whether two fresh browsers can play, control and recover a real video. It uses a **local relay**. An [authenticated production check](operations.md#two-profile-playback) tests a different boundary. Test results depend on the site, account, region, media availability and browser.
 
+## Video selection on 28 December 2026 (UTC)
+
+**Development build · Chromium 161.0.8219.4 on macOS.** In a fresh profile, the [cross-site case](../e2e/watch.live.ts) shared Bilibili, set the room to 0:42, closed the tab and checked that the panel removed its playback section. After one share on Kubb, the room used Kubb’s own title, duration and position. A ten-second skip moved the decoded Kubb video. The case passed in four runs using public sample pages.
+
+All five cases in `pnpm smoke:live --grep 'Bilibili|Kubb|YouTube buffered'` passed in one run. The four two-profile cases measured the following median gaps between corresponding video frames on the same computer.
+
+| Site     | What the viewers did                               | Median gap              |
+| -------- | -------------------------------------------------- | ----------------------- |
+| YouTube  | Guest pause, seek to 12 s, resume and refresh      | 16.7 ms after seek      |
+| Bilibili | Guest pause, seek to 431.3 s, resume and refresh   | 33.0 ms after seek      |
+| Bilibili | Let both players advance to the next numbered part | 49.7 ms on the new part |
+| Kubb     | Guest pause, seek to 2,937.1 s, resume and refresh | 40.1 ms after seek      |
+
+Bilibili requested sign-in during earlier autoplay and long-seek checks. Results can vary by profile. A browser-test failure locating a panel also led to a [duplicate-tab check](../e2e/selection.spec.ts). The test helper now uses the active tab ID from the normal test window.
+
 ## Membership rollout on 28 December 2026 (UTC)
 
 **0.1.4 · Chromium 161.0.8219.4 on macOS.** Four of seven cases passed during rollout. Six of seven passed in a [fresh checkout](https://github.com/yicheny0580/SameCouch/commit/f621e6215222443177491289a4e3a2ee63169ee0) later that day. Both checks used two disposable, signed-out profiles per case. The second check split the same cases across three filtered runs. Gaps are medians over short windows of overlapping presented frames on one machine.
@@ -42,6 +57,7 @@ Check that the same video and target frame load without the extension, using an 
 pnpm bootstrap
 pnpm smoke:live
 pnpm smoke:live --grep Bilibili
+pnpm smoke:live --grep 'Bilibili to Kubb'
 pnpm smoke:live --grep 'Google DAI'
 pnpm smoke:live --grep 'YouTube buffered'
 ```

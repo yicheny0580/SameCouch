@@ -21,7 +21,9 @@ import type {
   RouterMessage,
   Selected,
   SessionView,
+  VideoPage,
 } from '../shared'
+import { keyFor } from '../shared'
 import type { Report } from '../types'
 import { describe, shareLink, successor } from './media'
 import { Selection } from './selection'
@@ -71,14 +73,21 @@ export class Session {
   private advancing = 0
   private agreeing?: string
   private acknowledged?: { episode: number; local: string; room: string; automatic: boolean }
-  private pendingMedia?: string
+  private pendingMedia?: { mediaId: string; player: string }
+  private opening?: string
   private skipped = false
   private closed = false
   private connectedAt = 0
   private restorePlayer?: Selected
   private readyOnce = false
 
-  constructor(credentials: Credentials, name: string, effects: Effects, saved?: Resume) {
+  constructor(
+    credentials: Credentials,
+    name: string,
+    effects: Effects,
+    saved?: Resume,
+    private initialVideo?: VideoPage,
+  ) {
     this.id = credentials.roomId
     this.effects = effects
     this.transport = new Transport(
@@ -107,6 +116,7 @@ export class Session {
       changed: () => effects.changed(),
       notice: (text) => this.tell(text),
       attached: (selected, changedCut) => this.attach(selected, changedCut),
+      share: (player) => this.publish(player),
       lost: () => this.missing(),
       next: (candidate, known) => this.propose(candidate, known),
       withdraw: () => this.withdraw(),
@@ -146,6 +156,9 @@ export class Session {
     if (this.notice === recoveryPause && (room.intent || before.anchor?.rev !== room.anchor?.rev))
       this.notice = undefined
     if (!t.ready) {
+      if (s.requested) s.cancelScan()
+      this.opening = undefined
+      if (t.state === 'offline') this.initialVideo = undefined
       this.trackOfflineEmpty()
       this.connectedAt = 0
       this.requested = undefined
@@ -157,6 +170,11 @@ export class Session {
       return
     }
     this.offlineEmptySince = undefined
+    if (s.sharing && !this.allowed) {
+      s.cancelScan()
+      this.pendingMedia = undefined
+      this.tell('Only the host can start a new episode.')
+    }
     if (!this.connectedAt) {
       this.connectedAt = Date.now()
       this.reconnectNotice = undefined
@@ -172,6 +190,14 @@ export class Session {
       }
     }
     if (room.episode !== before.episode) {
+      const offered = from === t.me && op?.kind === 'media' ? s.offered : undefined
+      // Generic sites can have several distinct videos behind the same page key.
+      const changedPlayer =
+        op?.kind === 'media' &&
+        s.current &&
+        (from === t.me ? this.pendingMedia?.player !== keyFor(s.current) : s.multiple)
+      this.opening = undefined
+      if (!offered && s.requested) s.cancelScan()
       this.staged = undefined
       const pending = s.pending
       const accepted = this.acknowledged
@@ -188,7 +214,10 @@ export class Session {
       this.skipped = false
       this.advancing = 0
       const id = room.anchor?.mediaId
-      if (
+      if (offered && offered.mediaId === id) {
+        this.follow = false
+        s.bind(offered)
+      } else if (
         id &&
         pending &&
         this.self?.state === 'preparing' &&
@@ -198,7 +227,7 @@ export class Session {
             accepted.room === id))
       ) {
         s.bind(pending)
-      } else if (s.current?.mediaId === id) {
+      } else if (s.current?.mediaId === id && !changedPlayer) {
         if (s.current) this.attach(s.current, false)
       } else if (s.current || s.previous) {
         const old = s.current ?? s.previous
@@ -224,8 +253,10 @@ export class Session {
           this.follow = false
         }
         if (this.self?.state === 'preparing') this.lostAt = Date.now()
-        this.tell('The room changed episodes. Open the new episode or attach your own copy.')
+        this.tell('A new video was shared. Open it or choose your copy.')
       }
+      // The chosen tab may have closed between publication and the relay echo.
+      if (!s.current && this.self?.state === 'ready') this.missing()
       this.pendingMedia = undefined
     }
     if (op?.kind === 'continue' && this.self?.state === 'away') this.skipped = true
@@ -242,6 +273,10 @@ export class Session {
     if (op?.kind === 'presence' && from === t.me && this.requested === op.state)
       this.requested = undefined
     if (op?.kind === 'hello' && from === t.me) {
+      const initial = this.initialVideo
+      this.initialVideo = undefined
+      if (initial && !room.anchor && !s.current && s.scanTab === undefined)
+        void this.action({ action: 'share', episode: room.episode, ...initial })
       if (s.current && !room.anchor) this.publish(s.current)
       // A detach while offline cannot publish "away". Recheck the local selection
       // after joining so a new binding or an in-progress recovery takes precedence.
@@ -268,11 +303,17 @@ export class Session {
 
   private publish(player: Player) {
     if (!this.allowed) {
+      if (this.selection.sharing) this.selection.cancelScan()
       this.tell('Only the host can start a new episode.')
       return
     }
-    if (!this.self || !this.transport.ready || this.pendingMedia === player.mediaId) return
-    this.pendingMedia = player.mediaId
+    if (!this.self || !this.transport.ready) {
+      if (this.selection.sharing) this.selection.cancelScan()
+      this.tell('Reconnect before sharing a video.')
+      return
+    }
+    if (this.pendingMedia?.mediaId === player.mediaId && !this.selection.sharing) return
+    this.pendingMedia = { mediaId: player.mediaId, player: keyFor(player) }
     this.transport.dispatch({
       kind: 'media',
       episode: this.room.episode,
@@ -548,7 +589,20 @@ export class Session {
     const s = this.selection
     if (event.type === 'access-ready') {
       if (!this.closed && this.transport.state === 'offline') this.transport.client.connect()
+    } else if (event.type === 'opened') {
+      if (event.roomId !== this.id || event.request !== this.opening) return
+      this.opening = undefined
+      if (!this.room.anchor || s.current || s.pending) return
+      if (event.tabId !== undefined && this.effects.claim(event.tabId))
+        s.waitForPage(event.tabId, this.room.anchor.mediaId)
+      else this.tell('Could not open that video. Choose a tab to sync.')
     } else if (event.type === 'tab') {
+      if (
+        event.tabId === this.initialVideo?.tabId &&
+        event.event !== 'visible' &&
+        event.event !== 'scan'
+      )
+        this.initialVideo = undefined
       if (
         this.restorePlayer?.tabId === event.tabId &&
         (event.event === 'closed' || event.event === 'discarded')
@@ -662,32 +716,67 @@ export class Session {
         this.notice = undefined
         break
       case 'cancel-scan':
+        this.opening = undefined
         s.cancelScan()
         break
       case 'attach':
       case 'pick':
+      case 'share':
+        if (s.sharing) return
+        this.opening = undefined
+        if (intent.action === 'share' && (intent.episode !== episode || !this.allowed)) {
+          this.tell('The room changed. Check the current video before sharing.')
+          return
+        }
         if (!this.effects.claim(intent.tabId)) {
           this.tell('This tab belongs to another room. Detach its player first.')
           return
         }
-        s.scan(intent.tabId, intent.action)
+        s.scan(intent.tabId, intent.action, intent.page)
         break
       case 'select':
-        s.pick(intent.player)
+        if (intent.episode !== episode) return
+        // Reselecting the checked row must not start a new episode for everyone.
+        // A local copy on a different site can still be explicitly shared.
+        if (
+          s.picking &&
+          s.current &&
+          keyFor(s.current) === intent.player &&
+          (!intent.share || anchor?.mediaId === s.current.mediaId)
+        )
+          s.cancelScan()
+        else s.pick(intent.player, intent.share)
         break
+      case 'highlight':
+        s.highlight(intent.player)
+        return
       case 'detach':
+        this.opening = undefined
         this.restorePlayer = undefined
         s.detach()
         this.trackOfflineEmpty()
         this.lostAt = undefined
         this.presence('away')
         break
-      case 'switch':
-        if (s.current) this.publish(s.current)
-        break
       case 'reopen':
-        if (anchor && shareLink(anchor.mediaId))
-          this.effects.route({ to: 'router', type: 'open', url: shareLink(anchor.mediaId) })
+        if (
+          anchor &&
+          !this.opening &&
+          !s.waitingForPage &&
+          !s.current &&
+          !s.sharing &&
+          !s.pending &&
+          shareLink(anchor.mediaId)
+        ) {
+          this.opening = crypto.randomUUID()
+          this.effects.route({
+            to: 'router',
+            type: 'open',
+            url: shareLink(anchor.mediaId),
+            roomId: this.id,
+            request: this.opening,
+          })
+        }
         break
       case 'code':
         await this.code()
@@ -847,6 +936,9 @@ export class Session {
       scanTab: s.scanTab,
       scanHosts: s.hosts,
       searching: s.searching,
+      picking: s.picking,
+      sharing: s.sharing,
+      opening: !!this.opening || s.waitingForPage,
       invite: t.invite,
       code: this.offer?.code,
       fingerprint: this.fingerprint,

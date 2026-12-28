@@ -14,26 +14,53 @@ A sign-in lasts up to 24 hours across rooms. A room link contains the key to tha
 
 ## Start a room
 
-**Host.** Check the video page title and address before sharing. Open SameCouch, enter a nickname, choose **Create room** and then **Share current video**. Choose **Copy invite** and send the whole link privately. Your browser plays the video locally.
+These steps describe the build from `main`. In the published **0.1.4** build, use **Create room** followed by **Share current video**. Its manual picker is the scan icon. After opening a shared link in that version, attach your video separately.
 
-**Guest.** Open the invitation and choose **Join room**. If asked to sign in, leave that tab open and return to it to finish joining. Open your own video or choose **Open shared episode** when offered. Click SameCouch in the video tab and choose **Attach my video**. You can also paste the whole link under **Invite link or code** in the panel and choose **Join**.
+**Host.** Check the video’s page title and address. Open SameCouch from that tab, enter a nickname and choose **Create room and share video**. Choose **Copy invite** and send the whole link privately. If you want to pick the video later, choose **Create empty room**.
 
-Check that both names appear under **People**. Play on one side and pause on the other. If both players respond, you're ready. Everyone can control playback until the host enables **Host-only controls**. Chat and reactions still work with the lock on.
+**Guest.** Open the invitation and choose **Join room**, or paste it under **Invite link or code** and choose **Join**. If asked to sign in, keep the invite tab open and return there to finish. Choose **Open and sync** to use the shared link. If Chrome needs site access, click SameCouch in the new tab’s toolbar. To use another copy of the same episode, open it, click the toolbar icon and choose **Attach my video**.
+
+Check that both names appear under **People**. Your video catches up to the room automatically. Chrome may ask you to click to play or unmute.
 
 ### Pair with a code instead
 
 The inviter chooses **Code → Create one-time code**. The guest enters it under **Invite link or code** and chooses **Join**. The guest reads the comparison string back over a trusted channel. Check every group before selecting **Approve**. Cancel and start over if they differ. The code works once for two minutes. Both people still need access to the service.
 
+## Choose a video
+
+Use **Choose video** at the top of the panel. Expand a tab to see its players. If a tab is missing, click SameCouch in that tab’s toolbar. Chrome only exposes the titles of pages the extension can access.
+
+The picker shows playback status, time, duration, player dimensions and site. Hover or keyboard-focus a row to outline the player on the page. Select a row to use it. Press Escape to cancel. On a page with several plausible players, SameCouch asks you to pick one.
+
+- **Share with room** changes the video for everyone. The new video keeps its own position and paused or playing state.
+- **Sync my copy** changes only your player. It follows the room clock, which is useful for another site or a different cut. The heading names your video. If the room uses another source, **Room timeline** identifies it.
+
+## Try it with a friend
+
+Use two profiles or two computers. Start with the default settings. **Host-only controls** determines who can control playback. **Couch mode** determines whether people wait through interruptions.
+
+| Try this                                            | What the other person sees                                                                                                                                                                                       |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start playing, then invite a guest                  | The guest connects a player once and catches up to the current scene. No ongoing follow button is needed.                                                                                                        |
+| Pause, play or seek from either player              | Both players respond. A deliberate pause lasts until someone with control presses play.                                                                                                                          |
+| Turn on **Host-only controls**                      | The guest’s room controls are disabled. The guest’s player follows the host. Local changes cannot move the host.                                                                                                 |
+| Close the host’s tab with **Host-only controls** on | With Couch mode on, the guest waits. Only the host can choose **Continue now**. Reopening the same video during the wait resumes both players if the room was playing. Closing a tab keeps the host in the room. |
+| Close the video tab while playing                   | For two seconds the room allows for recovery. In Couch mode, the other player then waits up to 30 seconds. Anyone with control can choose **Continue now**. A deliberate pause still applies.                    |
+| Turn off **Couch mode**, then close a video tab     | The other person keeps watching. Reconnecting catches up to the new position. Deliberate pauses still apply to both.                                                                                             |
+| Select **Leave room**                               | The remaining viewer can keep watching. If the host leaves, shared controls return immediately.                                                                                                                  |
+| Reach the end of a shorter copy                     | Someone with a longer cut can finish it. Advancing together requires agreement on the next episode.                                                                                                              |
+| Share another video                                 | The old player pauses. The guest can choose **Open and sync** or use their own copy. The guest’s tab stays on its original page until they choose what to open.                                                  |
+
 ## While watching
 
-| Goal                      | What to do                                                                                                                                                                                                                                                             |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wait for a friend         | Leave **Couch mode** on. Buffering and detected ads pause the room. A deliberate pause stays in effect after the wait. **Continue now** releases current waits.                                                                                                        |
-| Let others keep playing   | Turn **Couch mode** off for solo catch-up. This changes the setting for the whole room.                                                                                                                                                                                |
-| Change only your player   | Open another copy of this episode, click the toolbar icon and choose **Use current tab**. **Detach** lets you stay in the room without a player.                                                                                                                       |
-| Change the shared episode | With a player attached, use **Player settings → Share as a new episode**. This changes the room for everyone.                                                                                                                                                          |
-| Follow a series           | Each viewer can enable **Follow this series** to share the next title and link. A recognized next episode waits for everyone to finish or agree. Confirm ambiguous matches. **Player settings → Allow auto-follow on…** grants browser access to that site separately. |
-| End your participation    | **Leave room** clears this room from your profile. Closing a tab or the panel keeps you in the room. [Sign out](access.md#sign-in) ends your account session in this profile.                                                                                          |
+| Goal                    | What to do                                                                                                                                                                                                                                                             |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wait for a friend       | Leave **Couch mode** on. Buffering and detected ads pause the room. A deliberate pause stays in effect after the wait. **Continue now** releases current waits.                                                                                                        |
+| Let others keep playing | Turn **Couch mode** off for solo catch-up. This changes the setting for the whole room.                                                                                                                                                                                |
+| Change only your player | Open another copy of this episode, click the toolbar icon and choose **Sync my copy**. **Detach** lets you stay in the room without a player.                                                                                                                          |
+| Change the shared video | Click SameCouch on the new tab and choose **Share current video** or **Share new video**. On the same page, use **Choose video** and select **Share with room**.                                                                                                       |
+| Follow a series         | Each viewer can enable **Follow this series** to share the next title and link. A recognized next episode waits for everyone to finish or agree. Confirm ambiguous matches. **Player settings → Allow auto-follow on…** grants browser access to that site separately. |
+| End your participation  | **Leave room** clears this room from your profile. Closing a tab or the panel keeps you in the room. [Sign out](access.md#sign-in) ends your account session in this profile.                                                                                          |
 
 ### Different intros and ads
 
@@ -49,15 +76,15 @@ Your Google email stays out of room messages. The service owner can see it in Me
 
 ## When something goes wrong
 
-| What you see                           | First action                                                                                                                                                                                        |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Invitation required**                | Check the exact Google address with the owner. A room invitation alone cannot enroll a member.                                                                                                      |
-| Incomplete link or no **Join room**    | Confirm the extension is enabled in this profile. Paste the original full invitation into the panel or request a new code. A link copied from the address bar after joining is missing its key.     |
-| No player or the wrong one             | Click the toolbar icon on the video tab. Use **Choose a video manually**. If the player is embedded, allow its specific host when prompted.                                                         |
-| **Player blocked** or no sound         | Finish the site's sign-in or start its player locally. Respond to **Click to play** or **Click to unmute**. Check that the site itself can play the target scene.                                   |
-| Refresh, closed tab or multiple copies | Give the selected player time to reconnect. Reopen the video yourself if you closed it. Choose **Attach my video** or **Use current tab** if needed. Switching focus alone never transfers control. |
-| Everyone closed their videos           | Reattach and explicitly play. After ten minutes with no players, create a new room and share a fresh invitation. A guest alone cannot revive an empty relay.                                        |
-| The same content stays out of sync     | Check both episode numbers, then align a shared paused scene. **Player settings → Tighter sync** corrects smaller differences more often.                                                           |
-| An invitation leaked                   | Leave, create a new room and share its fresh invitation privately.                                                                                                                                  |
+| What you see                           | First action                                                                                                                                                                                                       |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Invitation required**                | Check the exact Google address with the owner. A room invitation alone cannot enroll a member.                                                                                                                     |
+| Incomplete link or no **Join room**    | Confirm the extension is enabled in this profile. Paste the original full invitation into the panel or request a new code. A link copied from the address bar after joining is missing its key.                    |
+| No player or the wrong one             | Click the toolbar icon on the video tab. Use [Choose video](#choose-a-video). If the player is embedded, allow its specific host when prompted.                                                                    |
+| **Player blocked** or no sound         | Finish the site's sign-in or start its player locally. Respond to **Click to play** or **Click to unmute**. Check that the site itself can play the target scene.                                                  |
+| Refresh, closed tab or multiple copies | A matching player can reconnect automatically. Use **Reopen and sync** to return to the shared video. When no player remains, the old title and timeline disappear. Switching focus alone never transfers control. |
+| Everyone closed their videos           | Reattach and explicitly play. After ten minutes with no players, create a new room and share a fresh invitation. A guest alone cannot revive an empty relay.                                                       |
+| The same content stays out of sync     | Check both episode numbers, then align a shared paused scene. **Player settings → Tighter sync** corrects smaller differences more often.                                                                          |
+| An invitation leaked                   | Leave, create a new room and share its fresh invitation privately.                                                                                                                                                 |
 
 See [observed site limitations](live-sites.md) and [how room data is handled](architecture.md#privacy-and-limits). When reporting a problem, include the site, Chrome and extension versions, steps and the panel status. Leave out private links, account details, messages and screenshots containing them.

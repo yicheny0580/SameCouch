@@ -21,6 +21,8 @@ SameCouch started as an independent Chromium extension for small groups. These c
 
 ## Experience and consent
 
+D173 and D176 update D17. After a viewer opens the shared link, a toolbar click can grant access and finish connecting the player in the same step.
+
 | Decision                                                                                                                         | Alternatives considered                                                                                                  | Reason and trade-off                                                                                                                                                                                                                 |
 | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | D11 · Compact system typography, flat surfaces, one violet accent and a small couch icon                                         | The original illustrated lounge, decorative gradient and Manrope font, a dark cinema theme, an unbranded browser utility | The owner asked for restraint after the first implementation. Removing the illustration, headline, secondary claims and custom font shortens the path to a room and avoids extra assets. The two surfaces share one mark and accent. |

@@ -104,26 +104,29 @@ export function People({ session: s, run }: Controls) {
       <h2 className="heading">
         People <span>{members.length}/8</span>
       </h2>
-      {members.map(([id, m]) => (
-        <div key={id} className="person flex items-center gap-2">
-          <span className="truncate">{m.name}</span>
-          {id === s.me && (
-            <button
-              className="edit-name"
-              title="Edit your name"
-              aria-label="Change nickname"
-              aria-expanded={editing}
-              onClick={() => setEditing((value) => !value)}
-            >
-              You <Pencil size={11} />
-            </button>
-          )}
-          {m.host && <span className="role">Host</span>}
-          <span className={'ml-auto status ' + m.state}>
-            {m.next ? 'Ready for next' : readiness[m.state]}
-          </span>
-        </div>
-      ))}
+      {members.map(([id, m]) => {
+        const status = id === s.me && !s.selected ? 'waiting' : m.state
+        return (
+          <div key={id} className="person flex items-center gap-2">
+            <span className="truncate">{m.name}</span>
+            {id === s.me && (
+              <button
+                className="edit-name"
+                title="Edit your name"
+                aria-label="Change nickname"
+                aria-expanded={editing}
+                onClick={() => setEditing((value) => !value)}
+              >
+                You <Pencil size={11} />
+              </button>
+            )}
+            {m.host && <span className="role">Host</span>}
+            <span className={'ml-auto status ' + status}>
+              {m.next ? 'Ready for next' : readiness[status]}
+            </span>
+          </div>
+        )
+      })}
       {editing && (
         <form
           className="flex items-center gap-2 mt-2"

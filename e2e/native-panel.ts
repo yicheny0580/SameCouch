@@ -1,6 +1,15 @@
 import { expect, type CDPSession } from '@playwright/test'
 
-type Button = 'sign-in' | 'create' | 'share' | 'play' | 'pause' | 'leave'
+type Button =
+  | 'sign-in'
+  | 'create'
+  | 'create-share'
+  | 'share'
+  | 'share-new'
+  | 'reopen'
+  | 'play'
+  | 'pause'
+  | 'leave'
 type Point = { x: number; y: number }
 
 // Chrome owns this surface. It is absent from BrowserContext.pages(). Attach

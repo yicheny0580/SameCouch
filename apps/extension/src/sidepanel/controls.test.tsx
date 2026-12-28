@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initialRoom } from '@samecouch/sync-core/room'
 import type { Intent, SessionView } from '../shared'
 import { Welcome } from './welcome'
-import { Attachment, Watch, Settings, Alignment } from './watch'
+import { Watch, Settings, Alignment } from './watch'
+import { Attachment } from './source'
 import { Chat, People, Invite } from './social'
 import { formatTime } from './api'
 
 const set = vi.fn()
 const request = vi.fn()
+const tabs = vi.fn<() => Promise<Partial<chrome.tabs.Tab>[]>>()
 const run = vi.fn<(intent: Intent) => void>()
 const media = {
   mediaId: 'yt:abcdefghijk',
@@ -31,6 +33,9 @@ function sample(): SessionView {
     candidates: [],
     scanHosts: [],
     searching: false,
+    picking: false,
+    sharing: false,
+    opening: false,
     canReopen: true,
     invite: 'private',
     offset: 0,
@@ -58,12 +63,20 @@ function sample(): SessionView {
 }
 
 beforeEach(() => {
+  tabs.mockResolvedValue([{ id: 10, url: media.mediaUrl }])
   vi.stubGlobal('SAMECOUCH_LOCAL', false)
   vi.stubGlobal('SAMECOUCH_JOIN', 'https://join.watch')
   vi.stubGlobal('chrome', {
     storage: { local: { get: async () => ({}), set } },
     permissions: { request },
-    tabs: { query: async () => [{ id: 10 }] },
+    tabs: {
+      query: tabs,
+      onActivated: { addListener: vi.fn(), removeListener: vi.fn() },
+      onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
+      onRemoved: { addListener: vi.fn(), removeListener: vi.fn() },
+      onMoved: { addListener: vi.fn(), removeListener: vi.fn() },
+    },
+    runtime: { onMessage: { addListener: vi.fn(), removeListener: vi.fn() } },
   })
 })
 afterEach(() => {
@@ -72,6 +85,75 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 describe('panel controls', () => {
+  it('retires the closed player immediately, keeping a visible picker and a one-click share', async () => {
+    const s = sample()
+    render(
+      <>
+        <Watch session={s} run={run} />
+        <Attachment session={s} run={run} />
+      </>,
+    )
+    expect(screen.queryByText('Episode 1')).toBeNull()
+    expect(screen.queryByRole('slider')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Choose video' }).textContent).toBe('Choose video')
+    fireEvent.click(screen.getByRole('button', { name: 'Share current video' }))
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledExactlyOnceWith({
+        action: 'share',
+        tabId: 10,
+        page: media.mediaId,
+        episode: s.room.episode,
+      }),
+    )
+  })
+
+  it('offers opening the shared episode on the invitation page without scanning the invitation', async () => {
+    tabs.mockResolvedValue([{ id: 11, url: 'https://join.watch/j/room', title: 'Join room' }])
+    const s = sample()
+    s.host = false
+    s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: true }
+    render(<Attachment session={s} run={run} />)
+    await waitFor(() => expect(screen.queryByTestId('share')).toBeNull())
+    const open = screen.getByRole('button', { name: /Open and sync/ })
+    expect(open.classList.contains('primary')).toBe(true)
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.click(open)
+    expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'reopen' })
+  })
+
+  it('keeps ungranted and invitation tabs out of the list and shows a visible choice for granted tabs', async () => {
+    tabs
+      .mockResolvedValueOnce([{ id: 11 }])
+      .mockResolvedValueOnce([{ id: 11 }])
+      .mockResolvedValue([
+        { id: 11, title: 'No access', index: 0 },
+        { id: 12, title: 'Join room', url: 'https://join.watch/j/room', index: 1 },
+        { id: 14, title: 'Movie', url: media.mediaUrl, index: 2 },
+      ])
+    render(<Attachment session={sample()} run={run} />)
+    await screen.findByText(/toolbar on the video tab/)
+    fireEvent.click(screen.getByRole('button', { name: 'Choose video' }))
+    expect(await screen.findByRole('button', { name: /Movie.*Tab 3/ })).toBeTruthy()
+    expect(screen.queryByText('No access')).toBeNull()
+    expect(screen.queryByText('Join room')).toBeNull()
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('does not offer a second open while the first tab needs a toolbar grant', async () => {
+    tabs.mockResolvedValue([{ id: 11 }])
+    const s = sample()
+    s.host = false
+    s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: true }
+    s.scanTab = 11
+    s.opening = true
+    s.notice = 'Click SameCouch in the new tab’s toolbar to sync.'
+    render(<Attachment session={s} run={run} />)
+    expect(await screen.findByText(/toolbar/i)).toBeTruthy()
+    expect(screen.queryByTestId('reopen')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Choose video' })).toBeTruthy()
+    expect(run).not.toHaveBeenCalled()
+  })
+
   it('explains what joining shares before sending anything', () => {
     render(<Welcome run={run} state={{ to: 'panel', sessions: [], busy: false }} />)
     expect(screen.getByText(/name, playback status and messages/)).toBeTruthy()
@@ -80,6 +162,20 @@ describe('panel controls', () => {
     expect(link.getAttribute('rel')).toContain('noreferrer')
     expect(run).not.toHaveBeenCalled()
     expect(set).not.toHaveBeenCalled()
+  })
+
+  it('offers one explicit click to create and share only the tab that was visible at that click', async () => {
+    tabs.mockResolvedValue([{ id: 10, url: media.mediaUrl }])
+    render(<Welcome run={run} state={{ to: 'panel', sessions: [], busy: false }} />)
+    expect(screen.getByText(/video title and link/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Create room and share video' }))
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledExactlyOnceWith({
+        action: 'create',
+        name: 'Guest',
+        video: { tabId: 10, page: media.mediaId },
+      }),
+    )
   })
 
   it('saves only a nickname and dispatches the trimmed invite once', () => {
@@ -101,6 +197,7 @@ describe('panel controls', () => {
 
   it('requests only the chosen frame origin and rescans only after approval', async () => {
     const s = sample()
+    s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: false }
     s.scanHosts = ['https://player.example/*']
     request.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
     render(<Attachment session={s} run={run} />)
@@ -110,7 +207,11 @@ describe('panel controls', () => {
     expect(run).not.toHaveBeenCalled()
     fireEvent.click(allow)
     await waitFor(() =>
-      expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'attach', tabId: 10 }),
+      expect(run).toHaveBeenCalledExactlyOnceWith({
+        action: 'attach',
+        tabId: 10,
+        page: media.mediaId,
+      }),
     )
     expect(request).toHaveBeenCalledWith({ origins: ['https://player.example/*'] })
   })
@@ -134,6 +235,7 @@ describe('panel controls', () => {
 
   it('disables shared playback when locked and keeps local alignment independent', () => {
     const s = sample()
+    s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: true }
     s.room.locked = true
     s.host = false
     render(
@@ -153,6 +255,7 @@ describe('panel controls', () => {
 
   it('preserves two forward clicks without waiting for a fresh panel snapshot', () => {
     const s = sample()
+    s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: false }
     s.current = 4
     render(<Watch session={s} run={run} />)
     const next = screen.getByLabelText('Forward 10 seconds')
@@ -207,6 +310,7 @@ describe('panel controls', () => {
 
   it('handles keyboard seeking, backward steps, replay and a long duration', () => {
     const s = sample()
+    s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: false, state: 'ended' }
     s.current = 4
     const ui = render(<Watch session={s} run={run} />)
     fireEvent.click(screen.getByLabelText('Back 10 seconds'))

@@ -44,14 +44,21 @@ export interface Resume {
   lastServerTime?: number
 }
 
+export interface VideoPage {
+  tabId: number
+  /** Comparison key of the page on which the user asked to share. */
+  page: string
+}
 export type Intent =
-  | { action: 'create'; name: string }
+  | { action: 'create'; name: string; video?: VideoPage }
   | { action: 'join'; name: string; value: string }
   | {
       action: 'list' | 'leave' | 'unlock-pair' | 'code' | 'cancel-code' | 'dismiss' | 'cancel-scan'
     }
-  | { action: 'attach' | 'pick'; tabId: number }
-  | { action: 'select'; player: string }
+  | { action: 'attach' | 'pick'; tabId: number; page?: string }
+  | { action: 'share'; tabId: number; episode: number; page?: string }
+  | { action: 'select'; player: string; share?: boolean; episode: number }
+  | { action: 'highlight'; player?: string }
   | { action: 'reopen' }
   | {
       action:
@@ -62,7 +69,6 @@ export type Intent =
         | 'align'
         | 'clear-offset'
         | 'detach'
-        | 'switch'
         | 'accept-next'
         | 'match-next'
         | 'decline-next'
@@ -81,6 +87,7 @@ export interface PanelMessage {
 export type Input =
   | PanelMessage
   | { type: 'access-ready' }
+  | { type: 'opened'; roomId: string; request: string; tabId?: number }
   | { type: 'restore'; sessions: Resume[] }
   | {
       type: 'tab'
@@ -115,6 +122,9 @@ export interface SessionView {
   scanTab?: number
   scanHosts: string[]
   searching: boolean
+  picking: boolean
+  sharing: boolean
+  opening: boolean
   invite: string
   code?: string
   fingerprint?: string
@@ -144,7 +154,7 @@ export type PanelState = {
 export type RouterMessage =
   | { to: 'router'; type: 'save'; sessions: Resume[] }
   | { to: 'router'; type: 'inject'; tabId: number; roomId: string }
-  | { to: 'router'; type: 'open'; url: string }
+  | { to: 'router'; type: 'open'; url: string; roomId: string; request: string }
   | { to: 'router'; type: 'advance'; tabId: number; previous: string; url: string; roomId: string }
   | { to: 'router'; type: 'driver'; source: FrameAddress; message: DriverMessage }
   | { to: 'router'; type: 'discovery'; tabId: number; action: 'release' | 'observe' }

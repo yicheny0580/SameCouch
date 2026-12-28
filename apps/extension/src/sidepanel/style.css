@@ -231,7 +231,7 @@ header {
   margin-top: 10px;
 }
 .player {
-  padding: 13px 0 6px;
+  padding: 0 0 9px;
 }
 .media-title {
   display: -webkit-box;
@@ -296,26 +296,73 @@ header {
   color: inherit;
 }
 .attachment {
-  padding: 5px 0 9px;
+  padding: 11px 0;
 }
-.attachment:first-child {
-  padding: 15px 0;
+.source-row:empty {
+  display: none;
 }
-.attachment .hint {
-  text-align: center;
+.source-row .button {
+  min-height: 34px;
+  padding-inline: 9px;
+  flex-shrink: 1;
 }
 .attachment .notice {
   margin-top: 0;
 }
-.attached {
-  color: var(--muted);
+.source-row .outline {
+  flex-shrink: 0;
+}
+.source-links .link {
+  font-size: 12px;
+}
+.transfer {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.picker {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 11px;
+}
+.transfer .button {
+  flex-shrink: 1;
+}
+.pick-mode,
+.candidate {
+  background: var(--subtle);
+  border-radius: 7px;
+}
+.pick-mode {
+  padding: 3px;
+}
+.pick-mode button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 1px 3px #0002;
+}
+.tab-list {
+  max-height: min(48vh, 390px);
+  overflow: auto;
+  padding: 4px;
+  margin: -4px;
+}
+.tab-choice {
+  width: 100%;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+.tab-choice:hover {
+  color: var(--accent);
 }
 .candidate {
-  padding: 7px 9px;
+  padding: 8px 10px;
   text-align: left;
-  background: var(--subtle);
-  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+.candidate:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 .settings,
 .alignment,

@@ -24,6 +24,7 @@ function setup() {
     driver: vi.fn<SelectionEffects['driver']>(),
     changed: vi.fn<SelectionEffects['changed']>(),
     attached: vi.fn<SelectionEffects['attached']>(),
+    share: vi.fn<SelectionEffects['share']>(),
     lost: vi.fn<SelectionEffects['lost']>(),
     next: vi.fn<SelectionEffects['next']>(),
     withdraw: vi.fn<NonNullable<SelectionEffects['withdraw']>>(),
@@ -55,6 +56,110 @@ afterEach(() => {
 })
 
 describe('player discovery and consent', () => {
+  it('re-reads a playing video at selection time and refuses to share a vanished choice', () => {
+    const { selection, report, effects } = setup()
+    selection.scan(top.tabId, 'pick')
+    report(top, [movie])
+    vi.advanceTimersByTime(6000)
+    selection.pick(keyFor(selection.candidates[0]!), true)
+    expect(effects.share).not.toHaveBeenCalled()
+    expect(effects.driver).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(top), {
+      to: 'driver',
+      type: 'scan',
+    })
+    report(iframe, [{ ...movie, time: 78 }])
+    expect(effects.share).not.toHaveBeenCalled()
+    report(top, [{ ...movie, time: 48 }])
+    expect(effects.share).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ time: 48 }))
+    selection.cancelScan()
+    selection.scan(top.tabId, 'pick')
+    report(top, [movie])
+    selection.pick(keyFor(selection.candidates[0]!), true)
+    report(top, [{ ...movie, videoId: 'replacement' }])
+    expect(effects.share).toHaveBeenCalledTimes(1)
+    expect(selection.sharing).toBe(false)
+    expect(selection.picking).toBe(true)
+  })
+
+  it('asks which video to use on a page with two playing movies of different sizes', () => {
+    const { selection, report, effects } = setup()
+    selection.scan(top.tabId, 'share')
+    report(top, [
+      { ...movie, usable: true },
+      { ...movie, usable: true, videoId: 'side', score: 43 },
+    ])
+    vi.advanceTimersByTime(300)
+    expect(selection.picking).toBe(true)
+    expect(effects.share).not.toHaveBeenCalled()
+    expect(effects.driver).not.toHaveBeenCalled()
+  })
+
+  it('opens the picker rather than guessing between two equally plausible videos', () => {
+    const { selection, report, effects, selected } = setup()
+    selection.scan(top.tabId, 'attach')
+    report(top, [movie, { ...movie, videoId: 'second' }])
+    vi.advanceTimersByTime(300)
+    expect(selection.current).toBeUndefined()
+    expect(selection.picking).toBe(true)
+    expect(effects.driver).not.toHaveBeenCalled()
+    selection.pick(keyFor(selection.candidates[1]!))
+    expect(selected().videoId).toBe('second')
+    report(top, [movie])
+    vi.advanceTimersByTime(300)
+    expect(selection.current).toBeUndefined()
+    expect(selection.picking).toBe(true)
+    selection.pick(keyFor(selection.candidates[0]!))
+    expect(selected().videoId).toBe('film')
+  })
+
+  it('keeps picker order stable while playback changes score, and releases previews on cancel', () => {
+    const { selection, report, effects } = setup()
+    selection.scan(top.tabId, 'pick')
+    const second = { ...movie, videoId: 'second', score: 90 }
+    report(top, [movie, second])
+    expect(selection.candidates.map((p) => p.videoId)).toEqual(['film', 'second'])
+    selection.highlight('stale')
+    expect(effects.driver).not.toHaveBeenCalled()
+    selection.highlight(keyFor(selection.candidates[1]!))
+    expect(effects.driver).toHaveBeenLastCalledWith(expect.objectContaining(top), {
+      to: 'driver',
+      type: 'highlight',
+      videoId: 'second',
+    })
+    report(top, [movie, { ...second, paused: true, score: 36 }])
+    expect(selection.candidates.map((p) => p.videoId)).toEqual(['film', 'second'])
+    selection.cancelScan()
+    expect(effects.driver).toHaveBeenLastCalledWith(expect.objectContaining(top), {
+      to: 'driver',
+      type: 'highlight',
+    })
+  })
+
+  it('asks before inheriting a second player that appeared after the original was chosen', () => {
+    const { selection, report, attach, effects } = setup()
+    attach()
+    const added = { ...movie, videoId: 'added' }
+    report(top, [movie, added])
+    expect(selection.multiple).toBe(true)
+    report(top, [added])
+    vi.advanceTimersByTime(300)
+    expect(selection.current).toBeUndefined()
+    expect(selection.picking).toBe(true)
+    expect(effects.attached).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the attached page distinct from a different tab being inspected', () => {
+    const { selection, report, attach } = setup()
+    attach()
+    selection.scan(duplicate.tabId, 'pick')
+    report(duplicate, [movie, { ...movie, videoId: 'other' }])
+    expect(selection.multiple).toBe(false)
+    report(top, [movie, { ...movie, videoId: 'added' }])
+    expect(selection.multiple).toBe(true)
+    report(top, [movie])
+    expect(selection.multiple).toBe(false)
+  })
+
   it('considers a replacement that reported before Chrome retired the old frame', () => {
     const { selection, report, selected, effects } = setup()
     selection.scan(top.tabId, 'attach')
@@ -202,6 +307,40 @@ describe('player discovery and consent', () => {
 })
 
 describe('bounded tab discovery', () => {
+  it('opens only the requested page and waits for the browser grant before discovering a player', () => {
+    const { selection, effects, report, selected } = setup()
+    selection.waitForPage(top.tabId, 'web:' + episode)
+    selection.page(top.tabId, 'reloading')
+    selection.page(duplicate.tabId, 'visible', episode)
+    report(top, [movie])
+    vi.advanceTimersByTime(1500)
+    expect(effects.notice).toHaveBeenLastCalledWith(expect.stringContaining('toolbar'))
+    expect(effects.inject).not.toHaveBeenCalled()
+    expect(selection.current).toBeUndefined()
+    selection.page(top.tabId, 'visible', episode)
+    expect(effects.inject).toHaveBeenCalledExactlyOnceWith(top.tabId)
+    report(top, [movie])
+    vi.advanceTimersByTime(300)
+    expect(selected().videoId).toBe('film')
+  })
+
+  it.each(['closed', 'discarded', 'redirected', 'expired'] as const)(
+    'cancels a link request when the destination is %s',
+    (why) => {
+      const { selection, effects, report } = setup()
+      selection.waitForPage(top.tabId, 'web:' + episode)
+      if (why === 'expired') vi.advanceTimersByTime(61_000)
+      else if (why === 'redirected') selection.page(top.tabId, 'visible', nextEpisode)
+      else selection.page(top.tabId, why)
+      selection.page(top.tabId, 'visible', episode)
+      report(top, [movie])
+      vi.advanceTimersByTime(500)
+      expect(selection.scanTab).toBeUndefined()
+      expect(effects.inject).not.toHaveBeenCalled()
+      expect(effects.attached).not.toHaveBeenCalled()
+    },
+  )
+
   it('restores the active tab on picker cancellation and ignores all late destination events', () => {
     const { selection, attach, report, effects, selected } = setup()
     const original = attach()
