@@ -4,6 +4,15 @@
 
 These dated results describe specific builds and environments. Check [Quality](https://github.com/yicheny0580/SameCouch/actions/workflows/quality.yml) for the latest commit. The [current commands](../verification.md#reproduce) reproduce the test setup. Builds, Store submissions and actual installations have separate evidence.
 
+## Fresh checkout on 28 December 2026 (UTC)
+
+[Quality on main](https://github.com/yicheny0580/SameCouch/actions/runs/52227200918) at `f621e62` passed and built the same production files as `e79ddd8`. No deployment or release ran. The local verification on macOS passed 579 unit and integration tests, 20 compiled Worker checks and 41 Chromium scenarios. The dependency audit passed.
+
+- A clean clone started the [local demo](../../README.md#try-it-locally) without a settings file. Two profiles used the visible controls to share, join, play, pause, refresh, resume and leave. An isolated test clipboard kept the room link off the system clipboard.
+- `pnpm test:soak` played two 204-second episodes at normal speed with both panels closed. The largest median gap over nine samples was 39.9 ms. The panels reopened on episode three with chat and controls intact.
+- `pnpm test:group` exercised eight profiles. The largest of the 28 pairwise median gaps was 20.0 ms at the start and 20.2 ms after the ad. Both extended checks used local media on one machine.
+- The [real-site comparison](../live-sites.md#membership-rollout-on-28-december-2026-utc) records the separate YouTube, Bilibili, Kubb and Google ad tests. These used disposable profiles and the local relay.
+
 ## Google sign-in rollout on 28 December 2026
 
 - [Production deployment](https://github.com/yicheny0580/SameCouch/actions/runs/52219215291) at `c33ef58` applied the D1 migration and delivered the Worker and Pages. Anonymous checks passed from Actions and again against the downloaded production bundle. Both admin paths redirected to Access, member sign-in redirected to Google and unauthenticated socket upgrades were denied.

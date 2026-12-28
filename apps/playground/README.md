@@ -48,4 +48,14 @@ SAMECOUCH_DUAL_URL='https://www.kubb.tv/play/kkWWso8gOyG' pnpm dev:dual
 
 For YouTube, seek beyond the buffered region and verify no timestamp navigation. On Bilibili, try two distinct numbered parts. On Kubb, note whether the selected source is a delayed player, separate frame or different line. For every site record the browser and extension builds, attach steps, stall duration, whether playback resumed intentionally, and any manual intervention. Exclude invitations, private URLs and account data from reports.
 
+### When a site asks you to sign in
+
+A personal Chrome window can already play a Bilibili video while the test reports a sign-in prompt. Both `pnpm smoke:live` and `pnpm dev:dual` start separate profiles. Neither inherits the site's cookies.
+
+1. Check the exact title, part and seek position in a browser where you normally watch. This tests the site's ability to play that copy.
+2. For a signed-in comparison, use the interactive launcher above. If the site requires it, sign in directly in each temporary window where you have access. Keep personal profiles, cookies and credentials out of the project.
+3. Confirm each copy plays independently, then create and join a room. For a series, enable **Follow this series** in both profiles and check the next part on both sides. Record whether each profile was signed in, without account details.
+
+The local relay skips SameCouch sign-in. A video site's sign-in is independent of [hosted membership](../../docs/access.md). Compare the [recorded runs](../../docs/live-sites.md#membership-rollout-on-28-december-2026-utc).
+
 See [implementation decisions](./decisions.md) for test scope and limitations.

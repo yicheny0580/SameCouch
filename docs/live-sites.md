@@ -6,21 +6,25 @@ The live suite asks whether two fresh browsers can play, control and recover a r
 
 ## Membership rollout on 28 December 2026 (UTC)
 
-**0.1.4 · Chromium 161.0.8219.4 on macOS · four of seven checks passed.** Two temporary signed-out profiles ran `pnpm smoke:live`. Gaps below are median differences between overlapping presented frames after the indicated action. They describe short windows on a single machine.
+**0.1.4 · Chromium 161.0.8219.4 on macOS.** Four of seven cases passed during rollout. Six of seven passed in a [fresh checkout](https://github.com/yicheny0580/SameCouch/commit/f621e6215222443177491289a4e3a2ee63169ee0) later that day. Both checks used two disposable, signed-out profiles per case. The second check split the same cases across three filtered runs. Gaps are medians over short windows of overlapping presented frames on one machine.
 
-| Player                                   | Outcome | Observation                                                                                                  |
-| ---------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
-| YouTube, buffered seek                   | Passed  | Playback and refresh worked. Gap after the seek was 16.7 ms.                                                 |
-| YouTube, long seek                       | Failed  | Both adapters accepted the jump to 431 s. The media server returned HTTP 403 and both players showed errors. |
-| Bilibili, long seek                      | Blocked | Site sign-in dialog prevented verification.                                                                  |
-| Bilibili, next part                      | Blocked | Same sign-in requirement. Automatic advancement remains unverified in this run.                              |
-| Kubb                                     | Passed  | Seek to 2,937.1 s and refresh. Gap after the seek was 16.8 ms.                                               |
-| Google Dynamic Ad Insertion, one stream  | Passed  | The unaffected reference waited during the marked break.                                                     |
-| Google Dynamic Ad Insertion, two streams | Passed  | The viewers resumed with a 16.6 ms gap over 43 frame pairs.                                                  |
+| Player                                   | Rollout                                                                                       | Fresh checkout                                                           |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| YouTube, buffered seek                   | Passed · 16.7 ms after seek and successful refresh                                            | Passed · 12 s seek, 16.6 ms after seek, recovered on refresh             |
+| YouTube, long seek                       | Failed · both adapters accepted 431 s, media returned HTTP 403 and both players showed errors | Failed · both adapters accepted 431 s, both players lost decoded video   |
+| Bilibili, long seek                      | Blocked by sign-in                                                                            | Passed · both sought to 431.3 s and the refreshed player caught up       |
+| Bilibili, next part                      | Blocked by sign-in                                                                            | Passed · both browsers advanced to the next part without a manual change |
+| Kubb                                     | Passed · 2,937.1 s seek and refresh, 16.8 ms after seek                                       | Passed · same seek and refresh, 23.4 ms after seek                       |
+| Google Dynamic Ad Insertion, one stream  | Passed · reference waited during the marked break                                             | Passed · reference held and resumed automatically                        |
+| Google Dynamic Ad Insertion, two streams | Passed · 16.6 ms over 43 frame pairs after the break                                          | Passed · 16.7 ms over 42 frame pairs after the break                     |
+
+**Bilibili.** A sign-in prompt in a fresh profile can block either check even when the same video plays in a personal browser. The rerun needed no sign-in. See [how to compare profiles](../apps/playground/README.md#when-a-site-asks-you-to-sign-in).
+
+**YouTube.** In a separate Chromium profile without the extension, the same video played at the start. Using YouTube’s timeline to seek to about 431 seconds produced a player error and an HTTP 403 response. This failure can occur independently of SameCouch. The long seek remains unverified.
 
 A separate manual check used the public W3C media page, two preview profiles, a compiled local Worker over HTTPS and simulated identity providers. One synthetic reviewer enrolled and signed in again, then the profiles shared a room. Play, guest pause, reload recovery and leave passed. The [repeatable browser check](../e2e/membership.spec.ts) uses local media to remove the site's availability from the required CI job.
 
-Earlier sessions include [successful Bilibili playback](history/live-sites.md#earlier-combined-runs) and [a full hosted room](history/live-sites.md#production-relay-and-the-submitted-package). Older successes do not clear the blocked checks above.
+Earlier sessions include [successful Bilibili playback](history/live-sites.md#earlier-combined-runs) and [a full hosted room](history/live-sites.md#production-relay-and-the-submitted-package). Keep results tied to their browser, site session and build.
 
 ## When a manual hold matters
 
