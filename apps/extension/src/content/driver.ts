@@ -15,6 +15,8 @@ import { pauseLocal, seek, shortOverlay, siteAd, siteBlock } from './site'
 const heartbeatMs = 1500
 const leaseMs = 12000
 const pointerIdleMs = 5000
+const inputWindowMs = 160
+const playWindowMs = 50
 
 /** A binding is never reused across room episodes or physical player replacements. */
 export class Driver implements MediaDriver<DriverSync> {
@@ -39,6 +41,7 @@ export class Driver implements MediaDriver<DriverSync> {
   private lastState?: Report['state']
   private lastDetail?: string
   private readonly pending = new Set<Action>()
+  private playbackEventUntil = 0
   private publishTimer = 0
   private pressed?: { id: number; last: number }
   private needsPlayable = false
@@ -155,6 +158,7 @@ export class Driver implements MediaDriver<DriverSync> {
       this.supersedeSeek = adjusted ? 'offset' : 'room'
       this.bufferingSince = undefined
     }
+    if (goal.playing !== this.goal.playing) this.playbackEventUntil = 0
     if (changed || goal.rate !== this.goal.rate || goal.playing !== this.goal.playing) {
       this.acknowledgeUntil = 0
       this.correctionDue = 0
@@ -237,7 +241,10 @@ export class Driver implements MediaDriver<DriverSync> {
     )
       return false
     if (target instanceof HTMLVideoElement && target !== this.video) return false
-    this.intent.gesture(performance.now())
+    const now = performance.now()
+    this.intent.gesture(now)
+    const playing = !this.video.paused
+    if (playing === this.goal.playing) this.playbackEventUntil = now + inputWindowMs
     return true
   }
 
@@ -265,6 +272,7 @@ export class Driver implements MediaDriver<DriverSync> {
 
   private cancelGesture(): void {
     this.pressed = undefined
+    this.playbackEventUntil = 0
     this.intent.clear()
     this.cancelPublish()
   }
@@ -279,6 +287,7 @@ export class Driver implements MediaDriver<DriverSync> {
     const { video } = this
     const now = performance.now()
     if (!event.isTrusted || !this.valid()) return
+    if (event.type === 'play' || event.type === 'pause') this.playbackEventUntil = 0
     if (event.type === 'pause')
       this.unexpectedPause = this.goal.playing && !this.beforeStart(now) && !this.intent.recent(now)
     if (event.type === 'play') this.unexpectedPause = false
@@ -305,6 +314,10 @@ export class Driver implements MediaDriver<DriverSync> {
     // Keep the native slider in charge until release. Some players pause on
     // pointerdown and only emit seeking during movement, before pointerup.
     if (this.pressed && (this.pending.has('seek') || this.pending.has('pause'))) return
+    // A standalone start is already advancing locally. Waiting the full
+    // drag interval puts peers more than 150 ms behind on the first frame.
+    const playOnly = !this.pressed && this.pending.size === 1 && this.pending.has('play')
+    const delay = playOnly ? playWindowMs : inputWindowMs
     const { video } = this
     this.publishTimer = window.setTimeout(() => {
       const actions = [...this.pending]
@@ -316,7 +329,7 @@ export class Driver implements MediaDriver<DriverSync> {
         this.acknowledgeUntil = performance.now() + 900
         this.report('ready', undefined, kind)
       }
-    }, 160)
+    }, delay)
   }
 
   private report(state: Report['state'], detail?: string, action?: Action): void {
@@ -454,6 +467,10 @@ export class Driver implements MediaDriver<DriverSync> {
       this.report('blocked', 'Check the selected video')
       return
     }
+    // A native click changes paused immediately. A sync pass can run before
+    // the queued media event. Give that event time to arrive without treating
+    // the click alone as a command or delaying a new room goal.
+    if (!waiting && video.paused === playing && now < this.playbackEventUntil) return
     if (!playing && !video.paused && (waiting || video.readyState >= 1)) {
       this.intent.expect('pause', 0, now)
       pauseLocal(video)

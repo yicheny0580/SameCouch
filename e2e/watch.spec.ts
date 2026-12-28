@@ -31,6 +31,27 @@ test('two profiles play, recover blocked autoplay and keep the latest seek acros
   expect(sam.page.url()).toBe(baseURL + '/basic')
 })
 
+test('a sync check between a guest click and its media event preserves play and pause', async ({
+  pair,
+}) => {
+  const { mia, sam } = await pair('/basic')
+  for (const action of ['play', 'pause']) {
+    const button = sam.page.getByTestId('fixture-' + action)
+    await button.evaluate((control) => {
+      const video = document.querySelector('video#movie')!
+      // Run one sync pass after the fixture changes paused, before Chromium
+      // delivers the trusted play or pause event. The click itself is real.
+      control.addEventListener('click', () => video.dispatchEvent(new Event('canplay')), {
+        once: true,
+      })
+    })
+    await button.click()
+    await expect(mia.video).toHaveJSProperty('paused', action === 'pause')
+    await expect(sam.video).toHaveJSProperty('paused', action === 'pause')
+    if (action === 'play') await expectTogether(mia, sam)
+  }
+})
+
 test('cross-host player, page CSP and explicit handoff survive frame and tab replacement', async ({
   pair,
 }) => {

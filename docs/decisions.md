@@ -50,6 +50,8 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D165–D178](decisions/08-video-selection.md) cover closed tabs, room playback, the video picker and regression checks. [D179–D189](decisions/08-video-selection.md#following-the-host) cover host browsing, guest consent and when a shared video can open automatically.
 
+[D190–D192](decisions/08-video-selection.md#native-play-and-pause) cover clicks in the site’s player, the delay before sharing Play and how to reproduce the timing in Chromium.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.

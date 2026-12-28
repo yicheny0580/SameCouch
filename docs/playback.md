@@ -31,6 +31,12 @@ When preparing a paused video at the start, request the first frame once even if
 
 **Tighter sync** uses a 60 ms entry threshold. A per-player tolerance is different from a bound on the distance between two viewers. See the [measured differences](../packages/sync-core/decisions.md#reproducing-the-playback-measurements). Hardware render paths, network asymmetry and audio output add variability.
 
+## Native play and pause
+
+A click can change the player’s `paused` value before Chromium delivers the corresponding media event. If the player matched the room before the gesture, the [driver](../apps/extension/src/content/driver.ts) gives the event up to 160 ms to arrive before correcting that change. A new room playback command takes effect immediately. A click alone cannot move the room.
+
+Once the trusted event arrives, a standalone Play waits 50 ms for a possible cancellation. The video is already moving on the viewer’s screen. Pause, seeks and combined actions keep the 160 ms settling interval so a temporary pause during a drag can resolve before anyone else sees it. See [D190–D192](decisions/08-video-selection.md#native-play-and-pause).
+
 ## Ad and player changes
 
 - YouTube's ad classes and Bilibili player signals take precedence. A duration collapse on the selected main element, or a spontaneous pause with an overlapping ad, can also trigger quarantine. Short clips cannot replace a lost long player automatically.
@@ -52,11 +58,12 @@ The coordinator can advance only after all active participants have finished or 
 
 ## Trace a playback bug
 
-| Symptom                                      | Inspect first                                                                                                                   | Reproduce                                                          |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| A remote seek becomes a second local command | [Gesture and echo checks](../packages/sync-core/src/intent.ts) and [driver](../apps/extension/src/content/driver.ts)            | [Native seek tests](../e2e/player.spec.ts)                         |
-| Repeated seeks or changing speed             | [Drift controller](../packages/sync-core/src/controller.ts) and [server clock](../packages/protocol/src/clock.ts)               | [Controller tests](../packages/sync-core/tests/controller.test.ts) |
-| Waiting at the wrong movie frame after an ad | [Marker observations](../apps/extension/src/content/stitched.ts) and [insert mapping](../packages/sync-core/src/advertising.ts) | [Ad scenarios](../e2e/advertising.spec.ts)                         |
-| A tab takes over or the wrong episode starts | [Selection](../apps/extension/src/offscreen/selection.ts) and [room reducer](../packages/sync-core/src/room.ts)                 | [Continuity tests](../e2e/continuity.spec.ts)                      |
+| Symptom                                       | Inspect first                                                                                                                   | Reproduce                                                          |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| A remote seek becomes a second local command  | [Gesture and echo checks](../packages/sync-core/src/intent.ts) and [driver](../apps/extension/src/content/driver.ts)            | [Native seek tests](../e2e/player.spec.ts)                         |
+| A click on Play or Pause seems to undo itself | [Native play and pause](#native-play-and-pause)                                                                                 | [Guest click during sync](../e2e/watch.spec.ts)                    |
+| Repeated seeks or changing speed              | [Drift controller](../packages/sync-core/src/controller.ts) and [server clock](../packages/protocol/src/clock.ts)               | [Controller tests](../packages/sync-core/tests/controller.test.ts) |
+| Waiting at the wrong movie frame after an ad  | [Marker observations](../apps/extension/src/content/stitched.ts) and [insert mapping](../packages/sync-core/src/advertising.ts) | [Ad scenarios](../e2e/advertising.spec.ts)                         |
+| A tab takes over or the wrong episode starts  | [Selection](../apps/extension/src/offscreen/selection.ts) and [room reducer](../packages/sync-core/src/room.ts)                 | [Continuity tests](../e2e/continuity.spec.ts)                      |
 
 The [viewer guide](watch.md#different-intros-and-ads) explains the controls. The [site report](live-sites.md#when-a-manual-hold-matters) distinguishes a reproduced failure from an unmarked break simulated in the lab.

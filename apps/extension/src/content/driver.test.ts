@@ -541,6 +541,72 @@ describe('native controls', () => {
     expect(actions()).toMatchObject([{ action: 'seek', time: 65 }])
   })
 
+  it.each(['play', 'pause'])('respects a native %s before its queued media event', (action) => {
+    const { fire, state, driver, goal, actions } = controls()
+    const wasPlaying = action === 'pause'
+    state.paused = !wasPlaying
+    driver.update({ ...goal, playing: wasPlaying, at: Date.now() })
+    fire('click')
+    state.paused = action === 'pause'
+    // HTMLMediaElement changes paused synchronously but queues its notification.
+    driver.tick()
+    driver.update({ ...goal, playing: wasPlaying, at: Date.now() })
+    expect(state.paused).toBe(action === 'pause')
+    expect(actions()).toEqual([])
+    fire(action)
+    vi.advanceTimersByTime(170)
+    expect(actions()).toMatchObject([{ action }])
+  })
+
+  it('corrects an unreported change without inventing a room command', () => {
+    const { fire, state, driver, actions } = controls()
+    fire('keydown')
+    state.paused = false
+    driver.tick()
+    expect(state.paused).toBe(false)
+    vi.advanceTimersByTime(250)
+    driver.tick()
+    expect(state.paused).toBe(true)
+    expect(actions()).toEqual([])
+  })
+
+  it.each(['absent', 'cancelled', 'locked'])('corrects immediately when input is %s', (reason) => {
+    const { fire, state, driver, goal, actions } = controls()
+    if (reason === 'cancelled') {
+      fire('pointerdown')
+      fire('pointercancel')
+    } else if (reason === 'locked') {
+      driver.update({ ...goal, control: false, at: Date.now() })
+      fire('click')
+    }
+    state.paused = false
+    driver.tick()
+    expect(state.paused).toBe(true)
+    expect(actions()).toEqual([])
+  })
+
+  it('applies a new room command immediately even after unrelated input', () => {
+    const { fire, state, driver, goal, actions } = controls()
+    fire('click')
+    driver.update({ ...goal, playing: true, at: Date.now() })
+    expect(state.paused).toBe(false)
+    fire('play')
+    vi.advanceTimersByTime(200)
+    expect(actions()).toEqual([])
+  })
+
+  it('coalesces a start immediately cancelled by the player', () => {
+    const { fire, state, actions } = controls()
+    fire('click')
+    state.paused = false
+    fire('play')
+    vi.advanceTimersByTime(30)
+    state.paused = true
+    fire('pause')
+    vi.advanceTimersByTime(200)
+    expect(actions()).toEqual([])
+  })
+
   it.each(['click', 'keydown'])('keeps a simple %s responsive', (gesture) => {
     const { fire, state, actions } = controls()
     if (gesture === 'click') {
@@ -550,7 +616,7 @@ describe('native controls', () => {
     fire(gesture)
     state.paused = false
     fire('play')
-    vi.advanceTimersByTime(170)
+    vi.advanceTimersByTime(60)
     expect(actions()).toMatchObject([{ action: 'play' }])
   })
 })
