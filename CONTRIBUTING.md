@@ -1,6 +1,6 @@
 # Contributing to SameCouch
 
-Read the [license](LICENSE) and [engineering guide](AGENTS.md) first. Use a disposable profile and local rooms for development. A public ZIP or a pull request grants no beta access.
+Read the [license](LICENSE) and [engineering guide](AGENTS.md) first. The [development guide](docs/development.md) covers prerequisites, focused tests and troubleshooting. Use a disposable profile and local rooms for development. A public ZIP or a pull request grants no beta access.
 
 ## Work from main
 
@@ -28,3 +28,9 @@ There is no integration branch or release branch to maintain. [Prepare release](
 - Changes to a browser permission, invitation flow or membership rule need a rejected case as well as a successful one.
 - Keep release workflows on full action SHAs. Review workflow and dependency changes for data leaving the runner. Do not debug with real production secrets or switch to a privileged pull request trigger.
 - Report sensitive issues privately through the repository's security reporting channel when available. Avoid posting working credentials, invitations or private logs.
+
+## Maintain the handbook
+
+Find the guide for your task in the [handbook](docs/README.md). Link new guides from an existing page so readers can reach them from the README. Keep setup instructions in one place and link there from other guides. Update [requirements and evidence](docs/verification.md) when coverage changes. Date results from a particular run, record any limits, and keep them separate from instructions. Add [design decisions](docs/decisions.md#add-a-decision) with alternatives and trade-offs.
+
+Run `pnpm check:docs` for local links, headings and the combined decision report. Check external references and try changed commands yourself. The checker cannot tell whether a live site or the product UI has changed.

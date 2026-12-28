@@ -1,54 +1,135 @@
-# Deploy Google sign-in and member management
+# First deployment with Google sign-in
 
-Set `SAMECOUCH_AUTH_MODE=hybrid` for the hosted beta. Members sign in with Google. Cloudflare Access protects the owner's dashboard. Both run in the same Worker. An unset, empty or `access` value keeps the [legacy PIN configuration](access.md#legacy-access-rollback) for older installations. An unknown mode stops deployment.
+[Handbook](README.md) · [Existing deployment](operations.md) · [Release workflow](release.md)
+
+Use this guide to set up an independent hosted beta. For the local demo, [start here](../README.md#try-it-locally). For the existing service, [add members](access.md#change-who-can-use-the-service) or [deploy changes](release.md#github-actions) without creating new resources.
+
+The final setup has a static invitation site on Cloudflare Pages and a Worker with room Durable Objects plus a D1 membership database. Members sign in through Google. Cloudflare Access protects only the owner's administration paths. GitHub Actions runs deployment. A Chrome Web Store draft supplies the extension ID before you publish anything to the Store.
 
 ## Provision once
 
-1. Use the [production setup](release.md#github-actions) with delivery limited to verified `main`. Keep the same Worker, public origins, extension ID, Pages project and delivery credentials.
-2. Create a D1 database named `samecouch-members` in the Worker's account. Record its UUID privately. Leave the checked-in Worker config unchanged. Actions binds the database as `MEMBERS` and applies the [versioned SQL](../apps/worker/migrations).
-3. Create a [Google OAuth web application](https://developers.google.com/identity/openid-connect/openid-connect) for members. Register exactly `https://<relay-host>/v1/auth/callback` using the hostname from `SAMECOUCH_RELAY_ORIGIN`. Use an External audience and only `openid email`. The Worker accepts verified Gmail or Google Workspace accounts, handles the callback and keeps the client secret.
-4. Create a [hostname-based Access application](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) covering `/admin` and descendants on that host. Allow only the owner's exact Google address. Select the [Google identity provider](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/) with its own client and Access callback. Disable automatic provider redirects so the first hop is the team login. Leave `/health` open. Keep the new application separate from the old `/v1` application.
-5. In **GitHub → Settings → Environments → production**, keep `SAMECOUCH_ACCESS_ORIGIN` set to the HTTPS team origin. Add the following **environment secrets** privately.
+Work in your own repository and dedicated Cloudflare resources. You'll need permission to manage GitHub Actions environments, Workers, Pages, D1 and Zero Trust, a Google OAuth project and a Chrome Web Store publisher account. Use the same owner Google account for the admin policy and owner setting. Keep the two Google clients separate from any Store publishing credentials.
 
-| Secret                           | Value                                                                                                                          |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `SAMECOUCH_OWNER_EMAIL`          | Exact Google address allowed by the admin policy                                                                               |
-| `SAMECOUCH_ADMIN_AUD`            | Audience tag of the new admin application                                                                                      |
-| `SAMECOUCH_GOOGLE_CLIENT_ID`     | Member OAuth web client ID                                                                                                     |
-| `SAMECOUCH_GOOGLE_CLIENT_SECRET` | Secret for that same client                                                                                                    |
-| `SAMECOUCH_D1_ID`                | UUID of `samecouch-members`                                                                                                    |
-| `SAMECOUCH_D1_TOKEN`             | Optional separate account token with D1 Edit, preferred for migrations. If omitted, `CLOUDFLARE_API_TOKEN` also needs D1 Edit. |
+### Verify the checkout
 
-Keep the database ID, account addresses, tokens, login URLs and reviewer links out of commits, workflow inputs and artifacts. The only membership setting read from GitHub in hybrid mode is the owner's address. Use [the dashboard](access.md#change-who-can-use-the-service) to add and remove people directly in D1.
+Follow the [local setup](development.md), then run from the repository root.
 
-## Switch a running beta
+```sh
+SAMECOUCH_IDLE_TEST=1 pnpm verify
+pnpm audit:deps
+pnpm run deploy worker --dry-run
+```
 
-1. Confirm that anonymous requests to **both** `/admin` and `/admin/members` reach the correct Access application. Check the owner-only policy and sign in with the owner. The dashboard itself becomes available when the hybrid Worker is deployed.
-2. Set the **production environment variable** `SAMECOUCH_AUTH_MODE` to `hybrid`. Run **Actions → Quality** on `main` with **Verify main and deploy the configured access mode, Worker and Pages** selected. Changing GitHub settings by itself starts no deployment.
+The last command builds the Worker locally. Hybrid uploads run through the workflow on `main`. If using the pinned Wrangler CLI for provisioning, sign in and verify the target account in a private terminal.
 
-   ```sh
-   gh workflow run quality.yml --ref main -f deploy=true
-   ```
+```sh
+pnpm --filter @samecouch/worker exec wrangler login
+pnpm --filter @samecouch/worker exec wrangler whoami
+```
 
-3. For a migration from the PIN service, retire the old `/v1` Access application separately once the hybrid Worker is active. Leave the admin application in place. Until the old rule is gone, member sign-in can still hit the PIN screen and the post-deploy check will fail. Rerun the workflow after the rule change if needed. The Worker upload can succeed even when the final check fails.
-4. In separate browser profiles, confirm the owner can manage access, an invited account can join and an uninvited Google account is denied. Check suspension and session revocation. Invite existing beta users explicitly. There is no automatic import from the previous list.
+### Reserve the service addresses
 
-The [Quality workflow](../.github/workflows/quality.yml) verifies the bundle digest, admin redirects and [D1 identity](https://developers.cloudflare.com/api/d1/methods/get/). It runs [pending migrations](https://developers.cloudflare.com/d1/reference/migrations/) remotely before uploading the tested Worker with `--no-bundle`. The temporary Wrangler config and [secret file](https://developers.cloudflare.com/workers/configuration/secrets/) stay outside the checkout and are removed on success or failure. Each Worker version selects its active binding explicitly. A retained `SAMECOUCH_ACCESS` secret is inactive in hybrid mode.
+| Resource   | Setup                                                                                                                                                                                                                                                                                                       | Record privately for setup                                    |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Worker     | In Workers & Pages, reserve `samecouch-relay` with a placeholder response on an unused [workers.dev hostname](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/). Confirm the [configured name](../apps/worker/wrangler.jsonc) belongs to this deployment. Disable preview URLs. | Exact relay hostname                                          |
+| Pages      | Create a [Direct Upload project](https://developers.cloudflare.com/pages/get-started/direct-upload/) with production branch `main`. GitHub Actions uploads its own static files. Avoid a second Git build.                                                                                                  | Project name and assigned HTTPS origin, including any suffix  |
+| D1         | Create `samecouch-members` in the Worker's account. The name and database ID are checked before migration.                                                                                                                                                                                                  | Database UUID                                                 |
+| Zero Trust | Set up the team that will authenticate the owner.                                                                                                                                                                                                                                                           | Team origin in the form `https://<team>.cloudflareaccess.com` |
 
-After upload, anonymous probes check the admin redirects, Google callback parameters, short-lived sign-in cookie, WebSocket denials, health and Pages assets. They stop before following Google sign-in. A human sign-in is still needed to confirm the OAuth client secret and actual account access.
+Check for existing resources before creating anything. A custom domain is optional. The extension embeds both service origins, so changing either requires rebuilding and distributing the extension.
+
+For **new Pages projects only**, the pinned Wrangler also supports this alternative to dashboard creation. Set `PROJECT` to an unused project name first. In Wrangler 4.177.0, `--force` selects Pages directly in agent terminals. Running in the web directory keeps the relay configuration out of the command. Recheck this behavior on CLI upgrades.
+
+```sh
+pnpm --filter @samecouch/worker exec wrangler pages project create "${PROJECT:?Set PROJECT first}" --production-branch main --cwd "$PWD/apps/web" --force
+```
+
+## Public settings
+
+Copy [.env.example](../.env.example) to an ignored `.env` in a fresh checkout. Preserve an existing file. Fill the following public settings. Use bare origins without paths, trailing slashes or port numbers. The same seven values become **variables** in the GitHub `production` environment.
+
+| Name                      | Value                                                                             |
+| ------------------------- | --------------------------------------------------------------------------------- |
+| `SAMECOUCH_JOIN_ORIGIN`   | `https://<assigned-pages-host>`                                                   |
+| `SAMECOUCH_RELAY_ORIGIN`  | `wss://<relay-host>`, with the same host used for HTTPS sign-in                   |
+| `SAMECOUCH_ACCESS_ORIGIN` | `https://<team>.cloudflareaccess.com`                                             |
+| `SAMECOUCH_PAGES_PROJECT` | Existing Pages project name                                                       |
+| `SAMECOUCH_PAGES_BRANCH`  | `main`                                                                            |
+| `SAMECOUCH_AUTH_MODE`     | `hybrid`. Empty or omitted selects the historical PIN configuration.              |
+| `SAMECOUCH_EXTENSION_ID`  | Leave blank only for the first draft build. Then use the 32-letter Store item ID. |
+
+For a new item, load your own trusted settings into a POSIX shell. The scripts read the process environment. Repeat the first three lines each time you edit `.env`.
+
+```sh
+set -a
+. ./.env
+set +a
+pnpm package:store
+```
+
+Without the item ID the script builds only the extension. In the [publisher dashboard](https://chrome.google.com/webstore/devconsole), upload the ZIP from `artifacts/store` as a draft. Keep it unpublished. Record its ID in `.env`. For an existing item use its ID from the start. Reload the settings, repeat `pnpm package:store` and run `pnpm run deploy pages --dry-run`. The package should now include static files in `artifacts/store/pages`.
+
+Only the local verification tool uses the optional `SAMECOUCH_SUBMITTED_SHA256`. [Record the submitted digest](store.md#before-submission) separately. Keep all private credentials out of this file.
+
+## Configure the two sign-ins
+
+Create two **Web application** OAuth clients with distinct credentials. Configure the Google consent information, support address and developer contact. The support address can be visible to people signing in.
+
+| Client                                                                                                        | Authorized redirect URI                                       | Where the credentials go                                                                                              |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| [Member sign-in](https://developers.google.com/identity/openid-connect/openid-connect)                        | `https://<relay-host>/v1/auth/callback`                       | The GitHub production environment, then the Worker                                                                    |
+| [Google for Access](https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/google/) | `https://<team>.cloudflareaccess.com/cdn-cgi/access/callback` | The Google identity provider in Cloudflare Zero Trust. Use the HTTPS team origin as the authorized JavaScript origin. |
+
+1. Give the member client an External audience. SameCouch requests only `openid email` and accepts verified Gmail or Google Workspace accounts. It discards the Google tokens after verification.
+2. Configure a [hostname-based Access application](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) on the relay covering `/admin` and all descendants. Use the Google identity provider above, allow only the owner's exact email and set a six-hour admin session. Disable automatic provider redirects so the first redirect goes to the team login.
+3. Leave `/health`, `/v1`, `/account`, `/review` and the Pages site outside this admin rule. A rule over the entire Worker would intercept member sign-in and room connections.
+4. Save the Access application audience tag. From a signed-out profile, verify both `/admin` and `/admin/members` reach the intended Access application. Test the owner login. The dashboard itself becomes available after deployment.
+
+## Configure GitHub
+
+Set up [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) named `production` and `release`. Restrict both to branch `main`. Protect trunk with the [contribution rules](../CONTRIBUTING.md#work-from-main). Add the [seven variables](#public-settings) to `production`, then add these **environment secrets** there.
+
+| Name                             | Purpose                                                                                                                                                                                                  |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CLOUDFLARE_ACCOUNT_ID`          | Account containing the Worker, database and Pages project                                                                                                                                                |
+| `CLOUDFLARE_API_TOKEN`           | Dedicated [account token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) for publishing the Worker and Pages. Limit the account and Worker scope where available. |
+| `SAMECOUCH_D1_ID`                | UUID of `samecouch-members`                                                                                                                                                                              |
+| `SAMECOUCH_D1_TOKEN`             | Prefer a separate D1 Edit token for migrations. That permission covers the account. If omitted, the upload token also needs D1 Edit.                                                                     |
+| `SAMECOUCH_OWNER_EMAIL`          | Exact Google address from the admin policy                                                                                                                                                               |
+| `SAMECOUCH_ADMIN_AUD`            | Audience tag for the admin Access application                                                                                                                                                            |
+| `SAMECOUCH_GOOGLE_CLIENT_ID`     | Member OAuth client ID                                                                                                                                                                                   |
+| `SAMECOUCH_GOOGLE_CLIENT_SECRET` | Member OAuth client secret                                                                                                                                                                               |
+
+Use Settings or pass secrets through standard input to `gh secret set --env production`. Keep credentials, personal addresses and reviewer links out of Git history, issue bodies, command arguments, workflow inputs and artifacts. Manage ordinary membership in [Members](access.md). The `release` environment needs no Cloudflare secrets.
+
+## Deploy from main
+
+For both first deployment and migration, set the **repository variable** `SAMECOUCH_DEPLOY_ENABLED=true` only after the environments are ready. Set `SAMECOUCH_AUTH_MODE=hybrid` in `production`. Updating settings alone starts no deployment. Run **Actions → Quality** on `main` with deployment selected, or run the following in the target repository.
+
+```sh
+gh workflow run quality.yml --ref main -f deploy=true
+```
+
+The [deployment script](../scripts/deploy.ts) verifies the admin redirects and [database identity](../scripts/access.ts), applies pending [SQL migrations](../apps/worker/migrations) and uploads the tested Worker with its secret and `MEMBERS` binding. It builds the temporary configuration outside the checkout. The workflow then uploads Pages and probes both services.
+
+### Switch a running beta
+
+If migrating from the email-code beta, keep the old `/v1` Access rule until `/account` serves the new signed-out page. Then retire the old rule separately and leave the admin rule in place. An old gate still covering `/v1` can fail the final check after a successful Worker upload. Verify the routes and rerun Quality if needed. Invite former members explicitly. There is no automatic import.
+
+### Check the result
+
+Finish with [anonymous checks, owner login and two-profile playback](operations.md#verify-a-deployment). Publish the [GitHub release](release.md#release-a-version) and [submit the Store item](store.md) separately when ready.
 
 ## Google testers and Chrome Web Store reviewers
 
-Google's [External testing exception](https://support.google.com/cloud/answer/15549945?hl=en) covers the two identity scopes used here. A Google account can reach the consent screen without a Google test-user entry. SameCouch still requires membership. Invite known testers by their Google address in `/admin`.
+With [only `openid email`](../apps/worker/src/google.ts), Google's [External testing exception](https://support.google.com/cloud/answer/15549945?hl=en) means a reviewer can sign in without being added to the Google OAuth test-user list. Recheck this if you add scopes. A Workspace administrator may also restrict sign-in.
 
-For Store testing, [create a private reviewer link](access.md#chrome-web-store-reviewer). One successful claim binds one account. Use normal Google sign-in for later reviews and other Chrome profiles. Only removal frees the reviewer slot. The Quality workflow does not submit the extension to the Store.
+SameCouch still checks membership. Invite known testers by exact Google email. Use [private reviewer enrollment](access.md#chrome-web-store-reviewer) when you don't know the reviewer's address.
 
 ## Owner rotation
 
-Before changing the configured owner to an existing member, remove that membership and any reviewer access. The owner row is protected from edits. Update the exact-email Access policy and the production owner secret together, then redeploy. Sign in with the new owner and remove the previous owner's ordinary membership if they should no longer have access.
+Follow the [owner transfer procedure](operations.md#change-the-owner) to change both admin checks together.
 
 ## Failure and recovery
 
-Use additive SQL that the previous Worker can still read. A migration error stops the upload. Applied migrations can remain after a later failure. Fix forward with a new file and rerun Quality on the current `main`. Rerunning uses D1's migration history.
-
-To return to the earlier beta, first [restore the `/v1` Access application, its dedicated policy and the previous GitHub secrets](access.md#legacy-access-rollback). Review the old email list for anyone removed since cutover. Set the mode to `access` and rerun the full deployment. Verify the Access login and denials. Rollback keeps D1 data. Keep the inactive binding and rollback credentials only as long as needed for recovery.
+Check [deployment failures and rollback](operations.md#recover-a-deployment) before rerunning a failed upload. A successful database migration can survive a failed Worker upload.

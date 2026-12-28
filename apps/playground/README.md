@@ -1,5 +1,7 @@
 # SameCouch playback lab
 
+[Handbook](../../docs/README.md) · [Set up a checkout](../../docs/development.md) · [Test evidence](../../docs/verification.md)
+
 Run commands from the repository root. All generated clips and player code stay local. The first run needs ffmpeg with libx264 and AAC.
 
 | Task                                                              | Command                                   |
@@ -11,7 +13,7 @@ Run commands from the repository root. All generated clips and player code stay 
 | Recheck only a changed fixture while its servers are running      | `pnpm e2e playground.spec.ts`             |
 | Run the two-profile manual check instead of a separate dev server | `pnpm dev:dual`                           |
 
-The fixture server reserves ports 4100 and 4101. The local relay uses 8787 and the invitation page uses 4173. Stop a standalone lab before starting the full stack. A full dev stack can stay running for local Playwright runs. Rebuild the extension after editing its source. The lab does not hot-reload. Restart it after editing fixtures. Move the generated `apps/playground/.media/media` folder aside before regenerating a changed clock.
+The fixture server reserves ports 4100 and 4101. The local relay uses 8787 and the invitation page uses 4173. Stop a standalone lab before starting the full stack. A full dev stack can stay running for local Playwright runs. Run `pnpm test:e2e` to build local and preview files before using `pnpm e2e`. Rebuild the extension after editing its source. The lab does not hot-reload. Restart it after editing fixtures. Move the generated `apps/playground/.media/media` folder aside before regenerating a changed clock.
 
 ## Read the clock
 
@@ -29,7 +31,7 @@ Open [the lab](http://localhost:4100/basic) in both temporary profiles. Click th
 | [/strict-csp](http://localhost:4100/strict-csp)                                         | Share, seek and refresh.                                                                                                                                                                                                                                    | Room traffic continues outside the origin's connection policy.                                                                                 |
 | [/ads](http://localhost:4100/ads)                                                       | Trigger a source swap or overlay on the right. Press pause on the left before the ad ends.                                                                                                                                                                  | The ad runs locally. The room stays paused when it ends.                                                                                       |
 | [/ads](http://localhost:4100/ads)                                                       | For the unmarked lab case only, use **Hold for ad** on the right, start the stitched clip and align on a shared paused scene after the insert. If both are past the break you can also click **My offset** and enter the known difference of `+15` seconds. | The right player shows movie content 15 seconds behind its local clock. Recheck alignment when seeking back before the insertion.              |
-| [/hls](http://localhost:4100/hls)                                                       | Stop loading on one side and play through the buffer. Resume loading.                                                                                                                                                                                       | The stalled side reports buffering. In Couch Mode the other side waits and then resumes unless someone chose pause.                            |
+| [/hls](http://localhost:4100/hls)                                                       | Stop loading on one side and play through the buffer. Resume loading.                                                                                                                                                                                       | The stalled side reports buffering. In Couch mode the other side waits and then resumes unless someone chose pause.                            |
 | [/spa/episode/1](http://localhost:4100/spa/episode/1)                                   | Enable series following in both profiles, play, then play the final three seconds. Switch lines once after transition.                                                                                                                                      | Both end up in episode 2 with the same room. A line switch leaves the episode unchanged.                                                       |
 
 The manual exercise deliberately removes every marker. A person does not need to measure 15 seconds. The [marked insert tests](../../e2e/advertising.spec.ts) check automatic recovery, including separate breaks. See the [real-site observations](../../docs/live-sites.md) for what was actually seen.

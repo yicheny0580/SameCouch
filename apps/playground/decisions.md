@@ -1,5 +1,7 @@
 # Playback lab and browser test decisions
 
+[Decision index](../../docs/decisions.md) · [Run the lab](README.md)
+
 These choices apply to local development and CI. The sandbox, generated clips and hls.js stay outside the extension package.
 
 ## Fixture production

@@ -1,5 +1,7 @@
 # Room relay and browser protocol decisions
 
+[Decision index](../../docs/decisions.md) · [Architecture](../../docs/architecture.md) · [Current access](../../docs/access.md)
+
 This log covers `apps/worker`, `packages/protocol` and the offscreen room transport. Keep the alternatives and consequences current when a contract changes. Run the [checks below](#verification) from the repository root.
 
 ## What crosses the network
@@ -14,7 +16,7 @@ _Alternatives considered_ — A long-running server, a shared global object, or 
 
 ### Routing
 
-Route only WebSocket upgrades on versioned, identifier-only paths. Expose a minimal `GET /health` for local tools.
+Route room and pairing upgrades on versioned, identifier-only paths. Handle health, sign-in, reviewer enrollment and administration separately in the HTTP Worker.
 
 Proxies can log URLs. Early route validation and opaque identifiers keep secrets out of those paths. Public health confirms the Worker responds. The integration suite separately verifies a complete room.
 
@@ -90,7 +92,7 @@ _Alternatives considered_ — Optimistic local commits, wall-clock order from cl
 
 Replace a proved returning identity atomically, marking the old connection retired before closing it.
 
-A delayed close cannot remove a replacement. Old outgoing work fails when the original socket changes. The client retries transient disconnects with bounded exponential backoff and jitter. It rejects offline commands, and stops on replacement, bad credentials, expired membership, capacity or flooding. If a previously connected guest reaches an empty relay first, retry after 0.6, 1.2 and 2.4 seconds to let the creator reconnect. A fresh invitation to an empty room fails immediately.
+A delayed close cannot remove a replacement. Old outgoing work fails when the original socket changes. The client retries transient disconnects with bounded exponential backoff and jitter. It rejects offline commands and stops on replacement, bad room credentials, capacity or flooding. An expired or revoked service session closes the socket with code `4001`. The client retries with backoff. Repeated rejected upgrades slow to roughly one attempt a minute, and the service requires a valid sign-in to admit the client again. If a previously connected guest reaches an empty relay first, retry after 0.6, 1.2 and 2.4 seconds to let the creator reconnect. A fresh invitation to an empty room fails immediately.
 
 _Alternatives considered_ — Allow duplicate members or let every close callback evict a peer by ID.
 
@@ -236,7 +238,7 @@ _Alternatives considered_ — A fake Worker only, a fixed development port, or a
 
 ## Verification
 
-Run the default suite with `pnpm exec vitest run packages/protocol apps/worker/test apps/extension/src/offscreen/transport.test.ts`. Run the longer idle case and the same suite with `SAMECOUCH_IDLE_TEST=1 pnpm exec vitest run packages/protocol apps/worker/test`.
+Run the default suite with `pnpm exec vitest run packages/protocol apps/worker/test apps/extension/src/offscreen/transport.test.ts`. Run the longer idle case and the same suite with `SAMECOUCH_IDLE_TEST=1 pnpm exec vitest run packages/protocol apps/worker/test apps/extension/src/offscreen/transport.test.ts`.
 
 For a manual smoke test, start `pnpm --filter @samecouch/worker dev`, then request `http://127.0.0.1:8787/health`. Open two extension profiles from the local build. Create a room in one, join with the private URL in the other, and send a chat message. Refresh the video tab and verify the participant stays unique. Repeat with a fresh code, compare both fingerprints and approve the transfer. Canceling a second request must reveal no invitation.
 

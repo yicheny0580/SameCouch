@@ -1,5 +1,7 @@
 # Player and sync decisions
 
+[Decision index](../../docs/decisions.md) · [Playback details](../../docs/playback.md)
+
 The room reducer owns ordering, consent and group waits. The isolated frame script owns just one local element. These are the choices around the boundary. Revisit tolerances against the simulator and real playback when changing them.
 
 | Decision                                                                                                              | Other options considered                                                                                           | Rationale and cost                                                                                                                                                                                                                                                                                                                           |

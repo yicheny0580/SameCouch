@@ -1,21 +1,6 @@
 import { glob, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { dirname, resolve } from 'node:path'
+import { dirname, relative, resolve, sep } from 'node:path'
 import { root } from './release-config'
-
-// Check the repository handoff without fetching external pages or accessing user profiles.
-const sources = new Map<string, string>()
-for await (const path of glob(['*.md', '.github/*.md', '{apps,packages}/*/*.md', 'docs/*.md'], {
-  cwd: root,
-})) {
-  const fullPath = resolve(root, path)
-  sources.set(fullPath, await readFile(fullPath, 'utf8'))
-}
-
-function source(path: string) {
-  const text = sources.get(resolve(root, path))
-  if (!text) throw new Error('Missing or empty handoff file ' + path)
-  return text
-}
 
 function anchor(heading: string) {
   return heading
@@ -25,42 +10,100 @@ function anchor(heading: string) {
     .replaceAll(' ', '-')
 }
 
-for (const [path, text] of sources) {
-  for (const [, href] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
-    if (!href || /^https?:\/\//.test(href)) continue
-    const [file, fragment] = href.split('#')
-    const target = file ? resolve(dirname(path), decodeURIComponent(file)) : path
-    if (!(await stat(target).catch(() => undefined)))
-      throw new Error('Broken link in ' + path + ' → ' + href)
-    if (fragment && target.endsWith('.md')) {
-      const headings = source(target)
-        .split('\n')
-        .filter((line) => /^#+ /.test(line))
-      const anchors = headings.map(anchor)
-      if (!anchors.includes(decodeURIComponent(fragment)))
-        throw new Error('Missing section in ' + path + ' → ' + href)
+function decisionReport(chapters: string[], components: string[]) {
+  let next = 1
+  for (const chapter of chapters) {
+    const rows = chapter.split('\n').filter((line) => /^\| D\d+ /.test(line))
+    if (!rows.length) throw new Error('No decisions in ' + chapter.split('\n')[0])
+    for (const row of rows) {
+      const id = 'D' + String(next++).padStart(2, '0')
+      const cells = row
+        .split(/(?<!\\)\|/)
+        .slice(1, -1)
+        .map((cell) => cell.trim())
+      if (!cells[0]?.startsWith(id + ' · ') || cells.length !== 3 || cells.some((cell) => !cell))
+        throw new Error('Expected ' + id + ' with a choice, alternatives and cost. Found ' + row)
     }
   }
+  const sections = [...chapters, ...components].map((text) =>
+    text
+      .trim()
+      .replace(/^\[Decision index\].*\n\n/m, '')
+      .replace(/^(#+) /gm, '#$1 '),
+  )
+  const contents = sections.map((section) => {
+    const heading = section.split('\n')[0]!
+    return '- [' + heading.slice(3) + '](#' + anchor(heading) + ')'
+  })
+  return ['# SameCouch decision log', contents.join('\n'), ...sections].join('\n\n') + '\n'
 }
 
-const output = resolve(root, 'artifacts')
-const sections = ['packages/sync-core', 'apps/worker', 'apps/playground'].map((path) =>
-  source(path + '/decisions.md')
-    .trim()
-    .replace(/^(#+) /gm, '#$1 '),
-)
-const index = source('docs/decisions.md').split('## Component decisions')[0]!.trim()
-const combined = [index, ...sections].join('\n\n')
-const contents = combined
-  .split('\n')
-  .filter((line) => line.startsWith('## '))
-  .map((line) => '- [' + line.slice(3) + '](#' + anchor(line) + ')')
-  .join('\n')
-const report = combined.replace('\n## ', '\n' + contents + '\n\n## ')
-await mkdir(output, { recursive: true })
-await writeFile(resolve(output, 'SameCouch-decisions.md'), report + '\n')
-console.log(
-  'Checked relative links in ' +
-    sources.size +
-    ' documents. Combined decisions in artifacts/SameCouch-decisions.md.',
-)
+// Check local Markdown without fetching external pages or accessing user profiles.
+export async function checkDocs(directory: string) {
+  const sources = new Map<string, string>()
+  const patterns = ['*.md', '.github/*.md', '{apps,packages}/*/*.md', 'docs/**/*.md']
+  for await (const path of glob(patterns, { cwd: directory })) {
+    const file = resolve(directory, path)
+    sources.set(file, await readFile(file, 'utf8'))
+  }
+
+  function source(file: string) {
+    const text = sources.get(file)
+    if (!text) throw new Error('Missing or empty document ' + relative(directory, file))
+    return text
+  }
+
+  const chapters = [...sources.keys()]
+    .filter((file) => dirname(file) === resolve(directory, 'docs/decisions'))
+    .sort()
+  if (!chapters.length) throw new Error('Missing decision chapters')
+  const components = ['packages/sync-core', 'apps/worker', 'apps/playground'].map((path) =>
+    source(resolve(directory, path, 'decisions.md')),
+  )
+  const report = resolve(directory, 'artifacts/SameCouch-decisions.md')
+  sources.set(report, decisionReport(chapters.map(source), components))
+
+  const links = new Map<string, string[]>()
+  for (const [path, text] of sources) {
+    const targets: string[] = []
+    links.set(path, targets)
+    for (const [, href] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+      if (!href || /^https?:\/\//.test(href)) continue
+      const [file, fragment] = href.split('#')
+      const target = file ? resolve(dirname(path), decodeURIComponent(file)) : path
+      const context = relative(directory, path) + ' → ' + href
+      if (!sources.has(target) && !(await stat(target).catch(() => undefined)))
+        throw new Error('Broken link in ' + context)
+      if (sources.has(target)) targets.push(target)
+      if (fragment && target.endsWith('.md')) {
+        const headings = source(target)
+          .split('\n')
+          .filter((line) => /^#+ /.test(line))
+        if (!headings.map(anchor).includes(decodeURIComponent(fragment)))
+          throw new Error('Missing section in ' + context)
+      }
+    }
+  }
+
+  const reachable = new Set([resolve(directory, 'README.md')])
+  for (const path of reachable) {
+    for (const target of links.get(path) ?? []) reachable.add(target)
+  }
+  for (const file of sources.keys()) {
+    if (file.startsWith(resolve(directory, 'docs') + sep) && !reachable.has(file))
+      throw new Error('No link from the README to ' + relative(directory, file))
+  }
+
+  await mkdir(dirname(report), { recursive: true })
+  await writeFile(report, source(report))
+  return sources.size - 1
+}
+
+if (import.meta.main) {
+  const count = await checkDocs(root)
+  console.log(
+    'Checked links in ' +
+      count +
+      ' documents. Combined decisions in artifacts/SameCouch-decisions.md.',
+  )
+}
