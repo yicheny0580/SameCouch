@@ -1,30 +1,7 @@
-import { chromium, expect, test } from '@playwright/test'
-import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
-import { baseURL, root, triggerAction, waitForServices } from './chromium'
+import { expect, test } from '@playwright/test'
+import { baseURL, triggerAction } from './chromium'
 import { nativePanel } from './native-panel'
-
-async function previewProfile() {
-  // No loopback host grants here. A development-only host grant can mask broken activeTab behavior.
-  const extension = resolve(root, 'artifacts/preview/extension')
-  const manifest = JSON.parse(
-    await readFile(resolve(extension, 'manifest.json'), 'utf8'),
-  ) as chrome.runtime.ManifestV3
-  expect(manifest.host_permissions).toEqual(['https://join.example.invalid/*'])
-  await waitForServices()
-  return chromium.launchPersistentContext('', {
-    channel: 'chromium',
-    headless: true,
-    chromiumSandbox: process.platform !== 'linux' || process.getuid?.() !== 0,
-    args: [
-      '--disable-gpu',
-      // Chrome requires this for the toolbar click in a temp profile. Playwright uses a private pipe.
-      '--enable-unsafe-extension-debugging',
-      '--load-extension=' + extension,
-      '--disable-extensions-except=' + extension,
-    ],
-  })
-}
+import { previewInvitation, previewProfile } from './preview'
 
 test('the real toolbar action grants only the current origin and opens a real side panel', async () => {
   const profile = await previewProfile()
@@ -87,11 +64,7 @@ test('a denied upgrade preserves the invite and opens a separate sign-in without
     })
     // Serve the preview files under their reserved origin. The extension's
     // real WebSocket probe cannot upgrade on the reserved relay hostname.
-    await profile.route(join + '/**', (route) => {
-      const requested = new URL(route.request().url()).pathname
-      const file = requested === path ? 'index.html' : '.' + requested
-      return route.fulfill({ path: resolve(root, 'artifacts/preview/pages', file) })
-    })
+    await previewInvitation(profile, path)
     await profile.route(signIn, (route) => route.fulfill({ body: 'Preview sign-in' }))
     await page.goto(invite)
     const button = page.locator('[data-join]')

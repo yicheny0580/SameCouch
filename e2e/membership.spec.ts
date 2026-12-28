@@ -1,0 +1,146 @@
+import { createHash } from 'node:crypto'
+import { once } from 'node:events'
+import { connect } from 'node:tls'
+import { expect, test, type BrowserContext } from '@playwright/test'
+import { localIdentity, owner, site } from '../apps/worker/test/local-identity'
+import { baseURL, triggerAction } from './chromium'
+import { nativePanel } from './native-panel'
+import { previewInvitation, previewProfile } from './preview'
+
+type Runtime = Awaited<ReturnType<typeof localIdentity>>
+
+// Read the local workerd test certificate before starting the two disposable
+// profiles. No HTTP data is sent and the system trust store stays unchanged.
+async function loopback(runtime: Runtime) {
+  const { port, protocol, hostname } = await runtime.mf.ready
+  expect([protocol, hostname]).toEqual(['https:', '127.0.0.1'])
+  const socket = connect({ host: '127.0.0.1', port: Number(port), rejectUnauthorized: false })
+  try {
+    await once(socket, 'secureConnect')
+    const key = socket.getPeerX509Certificate()?.publicKey.export({ format: 'der', type: 'spki' })
+    if (!key) throw new Error('Missing local test certificate')
+    return { port, pin: createHash('sha256').update(key).digest('base64') }
+  } finally {
+    socket.destroy()
+  }
+}
+
+async function issueLink({ request }: Runtime) {
+  const headers = {
+    'Cf-Access-Jwt-Assertion':
+      'fixture.' + btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 300 })) + '.fixture',
+  }
+  const home = await request('/admin', { headers })
+  const Cookie = home.headers.get('Set-Cookie')?.split(';')[0]
+  const csrf = Cookie?.split('=')[1]
+  if (!Cookie || !csrf) throw new Error('Missing owner form cookie')
+  const result = await request('/admin/members', {
+    method: 'POST',
+    headers: {
+      ...headers,
+      Cookie,
+      Origin: site,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({ csrf, action: 'create-review' }).toString(),
+  })
+  const link = /https:\/\/relay\.example\.invalid\/review#[\w-]{43}/.exec(await result.text())?.[0]
+  if (!link) throw new Error('Expected a private invitation')
+  return link
+}
+
+// Only replace the hop to Google. Chromium handles the actual callback,
+// HttpOnly cookies, cross-origin extension upgrades and encrypted room.
+async function signIn(profile: BrowserContext, { request, google }: Runtime, link?: string) {
+  const page = await profile.newPage()
+  const login = site + '/v1/sign-in'
+  await page.route(login, async (route) => {
+    const start = await request('/v1/sign-in')
+    const Location = google.callback(start.headers.get('Location')!, {
+      email: 'reviewer@example.invalid',
+      subject: 'reviewer-id',
+    })
+    expect(new URL(Location).origin).toBe(site)
+    await route.fulfill({
+      status: 302,
+      headers: { Location, 'Set-Cookie': start.headers.get('Set-Cookie')! },
+    })
+  })
+  await page.goto(link ?? login)
+  if (link) {
+    await expect.poll(() => page.url() === site + '/review').toBe(true)
+    await page.getByRole('button', { name: 'Continue with Google' }).click()
+  }
+  await expect(page.getByRole('heading', { name: 'Signed in to SameCouch' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Members' })).toHaveCount(0)
+  await page.close()
+}
+
+async function viewer(profile: BrowserContext) {
+  const worker = profile.serviceWorkers()[0] ?? (await profile.waitForEvent('serviceworker'))
+  const browser = profile.browser()
+  if (!browser) throw new Error('Missing Chromium session')
+  const session = await browser.newBrowserCDPSession()
+  const page = await profile.newPage()
+  const panel = () => nativePanel(session, worker.url())
+  return { page, panel, worker }
+}
+
+test('one reviewer signs in twice and joins a room in two clean profiles', async () => {
+  const runtime = await localIdentity(owner, true)
+  const profiles: BrowserContext[] = []
+  try {
+    const tls = await loopback(runtime)
+    const first = await previewProfile(tls)
+    profiles.push(first)
+    const second = await previewProfile(tls)
+    profiles.push(second)
+    await signIn(first, runtime, await issueLink(runtime))
+    await signIn(second, runtime)
+    expect(await runtime.db.prepare('SELECT count(*) AS n FROM sessions').first('n')).toBe(2)
+    expect(
+      await runtime.db.prepare('SELECT count(*) AS n FROM members WHERE reviewer=1').first('n'),
+    ).toBe(1)
+    const a = await viewer(first)
+    const b = await viewer(second)
+    await a.page.goto(baseURL + '/basic')
+    await triggerAction(a.page, a.worker)
+    const host = await a.panel()
+    await host.click('create')
+    await host.click('share')
+    await expect.poll(() => host.visible('attached')).toBe(true)
+    const invitation = await host.invitation()
+    const join = new URL(invitation)
+    expect(join.origin).toBe('https://join.example.invalid')
+    await previewInvitation(second, join.pathname)
+    await b.page.goto(invitation)
+    await b.page.locator('[data-join]').click()
+    await b.page.waitForFunction(() => !location.hash)
+    const guest = await b.panel()
+    await expect.poll(() => guest.visible('connected')).toBe(true)
+    await b.page.goto(baseURL + '/basic')
+    await triggerAction(b.page, b.worker)
+    const friend = await b.panel()
+    await friend.click('share')
+    await expect.poll(() => friend.visible('attached')).toBe(true)
+    await b.page.getByTestId('fixture-seek').click()
+    await expect
+      .poll(() =>
+        a.page
+          .locator('video')
+          .first()
+          .evaluate((video) => (video as HTMLVideoElement).currentTime),
+      )
+      .toBeCloseTo(74, 1)
+    await friend.click('leave')
+    await host.click('leave')
+    await b.page.goto(site + '/account')
+    await b.page.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await expect(b.page.getByRole('heading', { name: 'Signed out of SameCouch' })).toBeVisible()
+    await a.page.goto(site + '/account')
+    await expect(a.page.getByRole('heading', { name: 'Signed in to SameCouch' })).toBeVisible()
+  } finally {
+    await Promise.allSettled(profiles.map((p) => p.close()))
+    await runtime.mf.dispose()
+  }
+})

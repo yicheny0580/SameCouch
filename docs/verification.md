@@ -15,6 +15,8 @@ SAMECOUCH_TRACE=1 pnpm exec vitest run packages/sync-core/tests/watch.test.ts --
 
 `pnpm verify` builds and checks both the local extension and a review package with invalid destinations. It runs Chromium against the two player origins, the invitation site and the local Worker. No test depends on a personal browser profile. Use [the real-site checks](live-sites.md) separately for the three external services and the public ad test player. The [distribution guide](release.md) separates Store submission, deployment checks and installation after approval.
 
+The [two-profile membership test](../e2e/membership.spec.ts) runs in the browser job. It starts a disposable workerd instance, applies the D1 migrations, simulates the Access identity and Google code exchange, and pins the loopback TLS certificate only in the two test profiles. A synthetic reviewer claims one link, signs in again, joins a room, shares a seek and signs out of just one profile. Run `pnpm test:e2e membership.spec.ts` in isolation. Live credentials are never needed.
+
 ## Local results on 27 December 2026
 
 For 0.1.0 the primary workspace ran `CI=true SAMECOUCH_IDLE_TEST=1 pnpm verify` on macOS with Node 26.0.0, pnpm 11.3.0 and Chromium 148.0.7778.96. All 307 unit and integration tests across 21 files and all 33 local browser tests passed. The browser stage took 5.3 minutes with one worker and no automatic retries. The run included strict types, formatting, lint, dependency use, coverage thresholds, an idle relay check, a Worker dry run and package validation. `pnpm audit:deps` reported no known vulnerabilities.

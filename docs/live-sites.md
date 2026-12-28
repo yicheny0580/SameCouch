@@ -1,5 +1,13 @@
 # Live site checks
 
+## Membership rollout on 28 December 2026 (UTC)
+
+**0.1.4 · Chromium 161.0.8219.4 on macOS.** Ran `pnpm smoke:live` against public players and a local relay with two temporary, signed-out profiles. Four of seven checks passed. Both Google DAI cases passed. Two viewers resumed at a median gap of 16.6 ms across 43 frame pairs. The YouTube buffered seek and refresh passed with a 16.7 ms median gap after the seek. Kubb passed the 2,937.1 s seek and refresh with a 16.8 ms median gap after the seek.
+
+For YouTube's 431 s seek both site adapters accepted the jump, then both players showed errors. The media server returned HTTP 403. Bilibili showed its sign-in prompt in both the playback and next-part cases. Those three cases remain unverified on this run. A local fixture passing with the same controls cannot establish that a public player served a frame.
+
+A separate manual check used the public W3C media page, two preview profiles, a compiled local Worker over HTTPS and simulated identity providers. One synthetic reviewer enrolled and signed in again, then the profiles shared a room. Play, guest pause, reload recovery and leave passed. The [repeatable browser check](../e2e/membership.spec.ts) uses local media to remove the site's availability from the required CI job.
+
 ## GitHub release on 27 December 2026
 
 **0.1.4 · Chrome for Testing 161.0.8219.4 on macOS.** Ran `pnpm smoke:live` with a local relay and separate, signed-out profiles. The builds used the same public pages and player scenarios. The first candidate passed six of seven cases. The [updated driver](https://github.com/yicheny0580/SameCouch/pull/6) passed four of seven. The two Bilibili cases encountered sign-in dialogs. The YouTube seek beyond the buffer failed on both runs. The tests load the local extension built from the candidate source. The separate [production check](release.md#3-reserve-the-extension-id-and-deploy-pages) uses the packaged extension.
