@@ -42,11 +42,15 @@ class Socket {
 
 const { Room } = await vi.importActual<{
   Room: new (
-    ctx: { getWebSockets: () => Socket[] },
-    env?: { SAMECOUCH_ACCESS: string },
+    ctx: {
+      getWebSockets: () => Socket[]
+      blockConcurrencyWhile?: (task: () => Promise<void>) => Promise<void>
+    },
+    env?: Record<string, unknown>,
   ) => {
     webSocketMessage(socket: Socket, input: string): Promise<void>
-    webSocketClose(socket: Socket): void
+    webSocketClose(socket: Socket): Promise<void>
+    webSocketError(socket: Socket): Promise<void>
   }
 }>('../src/index.ts')
 
@@ -142,12 +146,86 @@ describe('event-driven relay expiry', () => {
     expect(active.send).not.toHaveBeenCalled()
   })
 
+  it.each(['message', 'close', 'error', 'database failure'])(
+    'checks all due recipients before a %s event',
+    async (event) => {
+      const permitted = crypto.randomUUID()
+      const revoked = crypto.randomUUID()
+      function member(name: string, session: string) {
+        const ws = new Socket(name)
+        ws.serializeAttachment(
+          JSON.stringify({
+            ...JSON.parse(ws.deserializeAttachment()),
+            lease: {
+              revision: 'd1',
+              session,
+              checkAt: Date.now() + 30_000,
+              until: Date.now() + 120_000,
+            },
+          }),
+        )
+        return ws
+      }
+      const first = member('first', revoked)
+      const second = member('second', revoked)
+      const active = member('active', permitted)
+      const departing = member('leaving', permitted)
+      const all = vi.fn(async () => {
+        if (event === 'database failure') throw new Error('unavailable')
+        return { results: [{ session: permitted, until: Date.now() + 60_000 }] }
+      })
+      const bind = vi.fn((..._args: unknown[]) => ({ all }))
+      const env = {
+        SAMECOUCH_AUTH_MODE: 'hybrid',
+        SAMECOUCH_IDENTITY: JSON.stringify({
+          hostname: 'relay.example.invalid',
+          listing: 'a'.repeat(32),
+          clientId: 'test.apps.googleusercontent.com',
+          clientSecret: 'fixture-token',
+          owner: 'owner@example.invalid',
+          adminAudience: 'e'.repeat(64),
+        }),
+        MEMBERS: { prepare: () => ({ bind }) },
+      }
+      const ctx = {
+        getWebSockets: () => [first, second, active, departing],
+        blockConcurrencyWhile: (task: () => Promise<void>) => task(),
+      }
+      const room = new Room(ctx, env)
+      vi.advanceTimersByTime(29_999)
+      await room.webSocketMessage(active, ping)
+      expect(all).not.toHaveBeenCalled()
+      active.send.mockClear()
+      vi.advanceTimersByTime(1)
+      const awake = new Room(ctx, env)
+      if (event === 'close') await awake.webSocketClose(departing)
+      else if (event === 'error') await awake.webSocketError(departing)
+      else await awake.webSocketMessage(active, ping)
+      expect(all).toHaveBeenCalledTimes(1)
+      expect(bind).toHaveBeenCalledWith(Date.now(), Date.now(), revoked, permitted)
+      for (const ws of [first, second]) {
+        expect(ws.close).toHaveBeenCalledExactlyOnceWith(4001, 'Sign in again')
+        expect(ws.send).not.toHaveBeenCalled()
+      }
+      if (event === 'database failure') {
+        expect(active.close).toHaveBeenCalledExactlyOnceWith(4001, 'Sign in again')
+        expect(active.send).not.toHaveBeenCalled()
+      } else {
+        expect(active.close).not.toHaveBeenCalled()
+        expect(active.send).toHaveBeenCalled()
+        expect(JSON.stringify(active.send.mock.calls)).not.toMatch(/first|second/)
+        await awake.webSocketMessage(active, ping)
+        expect(all).toHaveBeenCalledTimes(1)
+      }
+    },
+  )
+
   it('erases replay on the final close and ignores duplicate close and late message callbacks', async () => {
     const last = new Socket('last')
     const room = new Room({ getWebSockets: () => [last] })
-    room.webSocketClose(last)
+    await room.webSocketClose(last)
     expect(last.state).toEqual({ kind: 'retired' })
-    room.webSocketClose(last)
+    await room.webSocketClose(last)
     await room.webSocketMessage(last, ping)
     expect(last.close).toHaveBeenCalledExactlyOnceWith(1000, 'Disconnected')
     expect(last.send).not.toHaveBeenCalled()

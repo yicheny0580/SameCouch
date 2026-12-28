@@ -1,34 +1,45 @@
 # Hosted beta access
 
-The source is public. Every hosted user, including a guest with a full invitation or pairing code, needs an approved email. Local development uses a separate loopback relay and requires no account. Install links and extension IDs are never credentials.
+Anyone can [download the extension](release.md#install-the-github-release). Hosts and guests need a membership to use the hosted relay. Joining a specific room also requires its invitation or an approved pairing code. [Local development](../README.md#try-it-locally) requires no account.
+
+## Sign in
+
+1. Ask the owner to add the exact Gmail or Google Workspace address shown on your Google account. Google accounts backed only by a third-party mailbox are ineligible.
+2. In the Chrome profile where you installed SameCouch, choose **Sign in** and select that account. The first successful sign-in links your invitation to your Google account ID. If you see **Invitation required**, check the account and ask the owner to confirm the invitation.
+3. Return to your video and open SameCouch. If you started with a room invitation, return to its tab and choose **Join room**.
+
+A profile stays signed in for up to 24 hours, subject to membership expiry or revocation. You can join more rooms in that time. Sign in separately on another profile. **Sign out** on the relay's `/account` page ends the current profile's session. **Leave room** only leaves that room.
 
 ## Change who can use the service
 
-1. Open **Settings → Environments → production → Environment secrets → SAMECOUCH_ALLOWED_EMAILS** in GitHub. Replace the entire value with one address per line, including everyone who should stay. Keep the master list private. GitHub cannot show a saved secret again.
-2. Run **Actions → Quality → Run workflow** on `main` with **Verify main, apply beta access and deploy both Cloudflare services** checked. Editing a secret alone does not trigger a deployment. An intervening Worker release also picks up the updated list.
-3. Check **Deploy Cloudflare** for successful relay deployment, policy verification and anonymous endpoint checks. Confirm the email rules in **SameCouch beta** in Cloudflare Zero Trust. A new member should sign in in the same Chrome profile they use for SameCouch.
+Open **Members** on the owner's account page or go to `https://<relay-host>/admin`. Use the hostname from `SAMECOUCH_RELAY_ORIGIN`. Cloudflare Access checks the owner separately. A member session alone cannot open this page.
 
-An operator using a private, local file can replace the secret and start the release from the CLI.
+Enter the person's **Google email**, optionally choose an expiry date, then select **Add member**. No email is sent. Right-click **sign-in link**, copy the address and share it privately. Changes go straight to D1 without a deployment. The owner's row is read-only.
 
-```sh
-gh secret set SAMECOUCH_ALLOWED_EMAILS --env production < "$PRIVATE_MEMBERS_FILE"
-gh workflow run quality.yml --ref main -f deploy=true
-```
+| Under **Manage**                   | Effect                                                                                                                |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| **Revoke sessions**                | Signs out every profile for that member. They can sign in again while eligible.                                       |
+| **Suspend** / **Resume**           | Suspension revokes sessions and blocks sign-in. Resume permits sign-in again if membership has not expired.           |
+| **Save expiry** / **Clear expiry** | A date runs through the end of that day in UTC. Extending or clearing it leaves existing session deadlines unchanged. |
+| **Remove member**                  | Confirm removal to delete the member and their sessions. A new invitation is needed to return.                        |
 
-Use literal addresses. Case and surrounding spaces are ignored. Plus aliases are distinct. No blank lines between addresses, domains, wildcards or duplicates. The small-group limit is 50 addresses and the whole Worker binding must fit 5,000 bytes. Empty input fails deployment and leaves the last successful configuration live. Never put addresses, codes or tokens in workflow inputs, issues, commits, screenshots or test logs.
+New connections check membership immediately. Existing room and pairing sockets recheck on the first incoming request or message after their 30-second check interval. A revoked profile may still receive messages before that check. A quiet room has no background timer. See [hosted access](architecture.md#hosted-access) for retained records and session limits.
 
-## What changes on deployment
+## Chrome Web Store reviewer
 
-Before writing, the production job checks each route’s login domain, relay hostname and Access audience, then checks the dedicated policy. It verifies the public redirect against `SAMECOUCH_ACCESS_ORIGIN` and the `kid` parameter against `SAMECOUCH_ACCESS_AUD`. A Cloudflare redirect format change stops deployment until reviewed. The production job attaches one private binding to the new Worker version. It contains the approved addresses, relay hostname, application audience, listing ID and a revision of those settings. The Worker requires a verified [Access context](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/) for that application and a member on the list. The Durable Object receives a deadline and policy revision. Its room logic still checks the separate encrypted invitation or pairing protocol.
+1. In **Chrome Web Store review**, select **Create review link**. Copy it immediately into the Store's private [Test instructions](https://developer.chrome.com/docs/webstore/cws-dashboard-test-instructions). The dashboard shows it once. The link stays valid until claimed or revoked. Revoke an unused link if it is lost or exposed.
+2. Ask the reviewer to open the complete link, select **Continue with Google** and claim it using an eligible account that is new to SameCouch. The first successful claim consumes the link.
+3. For a second Chrome profile or later reviews, sign in normally with **the same account**. Reviewer membership has no automatic expiry. Ordinary profile sessions still expire. The reviewer has member privileges only.
 
-The policy step reads the dedicated reusable policy, updates exact email rules only when needed, and reads back any change. It refuses a different policy name, shared policy or unexpected rules. If policy sync fails after the Worker release, additions may have to wait. Removed addresses already fail the new Worker check. Inspect the policy, then rerun the release. If the Worker release failed, the old list can still be in force. For urgent removals also revoke affected sessions in Zero Trust. Changing a policy alone cannot withdraw an already upgraded WebSocket.
+Only one reviewer account is allowed at a time. **Suspend** pauses its access. To switch reviewers, remove the current reviewer, create another link and update the private instructions. Keep reviewer links, email addresses, cookies and sign-in codes out of issues, screenshots, logs and workflow inputs.
 
-When the revision changes, sockets from the old policy retire on their next room event, including messages from another peer. This can briefly reconnect other members. No room timer polls for changes. The relay also closes expired sessions on activity and limits an upgrade to 24 hours.
+## Legacy Access rollback
 
-## One-time Cloudflare setup
+Use the [hybrid deployment guide](identity-deploy.md) for Google sign-in. The following settings apply only when restoring the previous email PIN service.
 
-- Create a [hostname-based, self-hosted Access application](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) for the relay hostname at `/v1` including descendants. Worker-level policies reject WebSocket upgrades. Leave `/health` and the static invitation and privacy pages outside the sign-in flow. Disable preview URLs.
-- Select only **One-time PIN**, use a 24-hour app session, and attach only the reusable **SameCouch beta** Allow policy. Use exact email rules, no other conditions, and one associated app. Record the application audience and reusable policy ID privately. Set `SAMECOUCH_ACCESS_ORIGIN` to the HTTPS origin of your Zero Trust team, such as `https://example.cloudflareaccess.com`.
-- Set [cookie attributes](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/) to HttpOnly, application path and SameSite None for the cross-site extension socket. Cloudflare serves it over HTTPS. The Worker restricts WebSocket browser origins to Chrome extensions. Neither the extension nor the invitation page reads the cookie.
-- In [release settings](release.md#github-actions), keep deployments restricted to `main`. Use a dedicated Access Policies Write token for the policy step. Keep the Worker and Pages delivery credential separate. Track both expirations privately. Forks run verification without production credentials.
-- Exercise a real approved browser as well as anonymous failures. See [release checks](release.md#3-reserve-the-extension-id-and-deploy-pages). A successful health check alone cannot verify sign-in.
+1. Restore the [hostname-based Access application](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) on the relay at `/v1` and descendants. Keep `/health`, Pages and the separate admin policy outside this rule. Disable preview URLs. Select **One-time PIN** with a 24-hour session. Use an HttpOnly [cookie](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/) with the application path and SameSite None.
+2. Attach only the reusable **SameCouch beta** Allow policy with exact email rules and one associated app. In GitHub's `production` environment restore `SAMECOUCH_ACCESS_AUD`, `SAMECOUCH_ACCESS_POLICY_ID` and a dedicated `SAMECOUCH_POLICY_TOKEN` with Access Policies Write permission. Keep the HTTPS team origin in `SAMECOUCH_ACCESS_ORIGIN`.
+3. Review the entire legacy `SAMECOUCH_ALLOWED_EMAILS` secret against current membership before restoring it. Use one literal address per line, at most 50, without duplicates, blank lines or wildcards. The Worker binding must fit 5,000 bytes. The old list is independent of D1.
+4. Set `SAMECOUCH_AUTH_MODE=access` and run [Quality on main](release.md#github-actions) with deployment enabled. Check the Access login, the updated policy and an approved profile. The workflow checks the audience and policy before deploying the Worker, then reconciles the allowlist. If policy sync fails, inspect the policy and retry. A failed Worker upload leaves the previous version in service.
+
+In this mode, changes to the GitHub list require redeployment. On the next room event a changed policy revision retires older sockets. Restoring this mode preserves D1 data. Follow [the cutover steps](identity-deploy.md#switch-a-running-beta) to return to Google sign-in.

@@ -1,12 +1,23 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as artifacts from './artifacts'
 import { checkDeployment } from './check-deployment'
-import { checkAccess } from './check-access'
+import { checkAccess, checkHybrid } from './check-access'
 import { releaseConfig } from './release-config'
 
 vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn(async () => undefined) }))
-vi.mock('./check-access', () => ({ checkAccess: vi.fn(async () => undefined) }))
+vi.mock(import('./check-access'), async (original) => ({
+  ...(await original()),
+  checkAccess: vi.fn(async () => undefined),
+  checkHybrid: vi.fn(async () => undefined),
+}))
+beforeEach(() => {
+  vi.stubEnv('SAMECOUCH_AUTH_MODE', '')
+})
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.clearAllMocks()
+})
 
 const config = releaseConfig({
   SAMECOUCH_BUILD: 'store',
@@ -70,6 +81,56 @@ describe('public deployment check', () => {
     for (const [, options] of request.mock.calls) {
       expect(options).toMatchObject({ redirect: 'manual', signal: expect.any(AbortSignal) })
     }
+  })
+
+  it('requires the selected login and owner application when checking a hybrid deployment', async () => {
+    const { request } = deployment()
+    const audience = 'b'.repeat(64)
+    const clientId = 'example.apps.googleusercontent.com'
+    vi.stubEnv('SAMECOUCH_AUTH_MODE', 'hybrid')
+    vi.stubEnv('SAMECOUCH_ADMIN_AUD', audience)
+    vi.stubEnv('SAMECOUCH_GOOGLE_CLIENT_ID', clientId)
+    await checkDeployment(config, { request })
+    expect(checkHybrid).toHaveBeenCalledExactlyOnceWith(config.relay, expect.any(AbortSignal), {
+      audience,
+      clientId,
+    })
+    expect(checkAccess).not.toHaveBeenCalled()
+  })
+
+  it('supports an extension-only release without access to private identity settings', async () => {
+    vi.stubEnv('SAMECOUCH_AUTH_MODE', 'hybrid')
+    vi.stubEnv('SAMECOUCH_ADMIN_AUD', undefined)
+    vi.stubEnv('SAMECOUCH_GOOGLE_CLIENT_ID', undefined)
+    const { request } = deployment()
+    await checkDeployment(config, { request })
+    expect(checkHybrid).toHaveBeenCalledExactlyOnceWith(config.relay, expect.any(AbortSignal), {
+      audience: undefined,
+      clientId: undefined,
+    })
+  })
+
+  it.each([
+    ['', ''],
+    ['c'.repeat(64), undefined],
+    [undefined, 'example.apps.googleusercontent.com'],
+  ])(
+    'rejects incomplete identity checks before contacting production %#',
+    async (audience, clientId) => {
+      vi.stubEnv('SAMECOUCH_AUTH_MODE', 'hybrid')
+      vi.stubEnv('SAMECOUCH_ADMIN_AUD', audience)
+      vi.stubEnv('SAMECOUCH_GOOGLE_CLIENT_ID', clientId)
+      const { request } = deployment()
+      await expect(checkDeployment(config, { request })).rejects.toThrow(/audience/)
+      expect(request).not.toHaveBeenCalled()
+    },
+  )
+
+  it('rejects an unknown mode before contacting the deployment', async () => {
+    const { request } = deployment()
+    vi.stubEnv('SAMECOUCH_AUTH_MODE', 'hyburd')
+    await expect(checkDeployment(config, { request })).rejects.toThrow('AUTH_MODE')
+    expect(request).not.toHaveBeenCalled()
   })
 
   it('fails before contacting a host when the compiled page is invalid', async () => {

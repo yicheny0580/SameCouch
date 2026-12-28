@@ -113,6 +113,20 @@ describe('Worker access boundary', () => {
     expect((await request('/v1/sign-in?next=other').response).status).toBe(404)
     expect((await request('/health', { access: null }).response).status).toBe(200)
   })
+  it.each([
+    { SAMECOUCH_AUTH_MODE: 'unknown' },
+    { SAMECOUCH_AUTH_MODE: 'hybrid' },
+    { SAMECOUCH_AUTH_MODE: 'hybrid', SAMECOUCH_IDENTITY: '{}', MEMBERS: {} },
+    { SAMECOUCH_IDENTITY: 'invalid' },
+    { MEMBERS: {} },
+  ])('fails closed with a retained legacy secret and an incomplete rollout %#', async (env) => {
+    for (const path of ['/health', '/admin', room]) {
+      const { response, getByName } = request(path, { env })
+      expect((await response).status).toBe(503)
+      expect(getByName).not.toHaveBeenCalled()
+    }
+  })
+
   it('requires explicit local mode and a loopback request, and rejects misconfigured deployments', async () => {
     const url = 'http://127.0.0.1:8787'
     const env = { SAMECOUCH_ACCESS: undefined, SAMECOUCH_LOCAL: '1' }

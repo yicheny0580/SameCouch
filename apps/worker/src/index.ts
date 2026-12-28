@@ -1,6 +1,17 @@
 import { DurableObject } from 'cloudflare:workers'
-import { authorize, local, signedIn, leaseValidator, type AccessEnv, type Lease } from './access'
-import { parseConfig } from './access-config'
+import {
+  authorize,
+  legacy,
+  local,
+  signedIn,
+  leaseValidator,
+  type AccessEnv,
+  type Lease,
+} from './access'
+import { parseIdentityConfig } from './access-config'
+import { accountRoute } from './account'
+import { rejected } from './http'
+import { memberLease, refreshMs, refreshSessions } from './members'
 import {
   authenticate,
   base64,
@@ -23,12 +34,25 @@ interface Env extends AccessEnv {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url)
-    if (request.method !== 'GET') return new Response('Method not allowed', { status: 405 })
     const dev = local(env, url)
-    const config = parseConfig(env.SAMECOUCH_ACCESS)
-    if (!dev && (!config || url.hostname !== config.hostname || url.protocol !== 'https:'))
-      return new Response('Unavailable', { status: 503 })
-    if (url.pathname === '/health') return Response.json({ ok: true })
+    const config = legacy(env)
+    const identity =
+      env.SAMECOUCH_AUTH_MODE === 'hybrid' && env.MEMBERS
+        ? parseIdentityConfig(env.SAMECOUCH_IDENTITY)
+        : undefined
+    const host = identity?.hostname ?? config?.hostname
+    if (!dev && (!host || url.origin !== 'https://' + host)) return rejected(503)
+    if (request.method === 'GET' && url.pathname === '/health') return Response.json({ ok: true })
+    if (identity && env.MEMBERS) {
+      try {
+        const response = await accountRoute(request, env.MEMBERS, identity, ctx.access)
+        if (response) return response
+      } catch {
+        // Provider and D1 errors can carry personal data. Fail closed without echoing them.
+        return rejected(503)
+      }
+    }
+    if (request.method !== 'GET') return new Response('Method not allowed', { status: 405 })
     const room = ROOM_PATH.exec(url.pathname)
     const pair = PAIR_PATH.exec(url.pathname)
     const signIn = url.pathname === '/v1/sign-in' && !!config
@@ -43,7 +67,14 @@ export default {
       !/^chrome-extension:\/\/[a-p]{32}$/.test(request.headers.get('Origin') ?? '')
     )
       return denied()
-    const lease = config && (await authorize(request, config, ctx.access))
+    let lease: Lease | undefined
+    if (identity && env.MEMBERS) {
+      try {
+        lease = await memberLease(request, env.MEMBERS)
+      } catch {
+        return rejected(503)
+      }
+    } else if (config) lease = await authorize(request, config, ctx.access)
     if (!dev && !lease) return denied()
     if (signIn) return signedIn(config.listing)
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
@@ -126,10 +157,12 @@ function tail(history: Delivery[], latest: Delivery): Delivery[] {
 export class Room extends DurableObject<Env> {
   private readonly validLease = leaseValidator(this.env)
 
-  override fetch(request: Request): Response {
+  override async fetch(request: Request): Promise<Response> {
     const raw = request.headers.get('X-SameCouch-Lease')
     const lease = raw ? (JSON.parse(raw) as Lease) : undefined
     if (!this.validLease(lease)) return new Response('Access required', { status: 403 })
+    const refresh = this.refresh()
+    if (refresh) await refresh
     this.prune()
     const path = new URL(request.url).pathname
     const pair = PAIR_PATH.exec(path)
@@ -148,6 +181,8 @@ export class Room extends DurableObject<Env> {
   }
 
   override async webSocketMessage(ws: WebSocket, input: string | ArrayBuffer) {
+    const refresh = this.refresh()
+    if (refresh) await refresh
     this.prune()
     const current = state(ws)
     if (current.kind === 'retired') return
@@ -160,9 +195,12 @@ export class Room extends DurableObject<Env> {
         const peer = await authenticate(current.room, current.challenge, msg)
         const id = await peerId(peer)
         // Verification yields the event loop. Accept once and read fresh membership only now.
+        const admission = this.refresh()
+        if (admission) await admission
         this.prune()
-        if (ws.readyState === WebSocket.OPEN && state(ws).kind === 'pending') {
-          this.admit(ws, peer, id, msg.owner === peer, current)
+        if (ws.readyState === WebSocket.OPEN) {
+          const pending = state(ws)
+          if (pending.kind === 'pending') this.admit(ws, peer, id, msg.owner === peer, pending)
         }
       } else if (current.kind === 'member') {
         this.message(ws, current, msg)
@@ -175,11 +213,18 @@ export class Room extends DurableObject<Env> {
   }
 
   override webSocketClose(ws: WebSocket) {
-    this.remove(ws, 1000, 'Disconnected')
+    return this.disconnected(ws, 1000, 'Disconnected')
   }
 
   override webSocketError(ws: WebSocket) {
-    this.remove(ws, 1011, 'Transport error')
+    return this.disconnected(ws, 1011, 'Transport error')
+  }
+
+  private async disconnected(ws: WebSocket, code: number, reason: string) {
+    if (state(ws).kind === 'retired') return
+    const refresh = this.refresh()
+    if (refresh) await refresh
+    this.remove(ws, code, reason)
   }
 
   private members() {
@@ -246,18 +291,69 @@ export class Room extends DurableObject<Env> {
     for (const connection of connections) send(connection.ws, { type: 'data', value })
   }
 
+  private announcePeers() {
+    const active = this.members()
+    const peers = active.map(({ member }) => member.id)
+    for (const { ws } of active) send(ws, { type: 'peers', peers })
+  }
+
   private remove(ws: WebSocket, code: number, reason: string) {
     const current = state(ws)
     if (current.kind === 'retired') return
     retire(ws, code, reason)
     if (current.kind === 'member') {
-      const active = this.members()
-      const peers = active.map(({ member }) => member.id)
-      for (const { ws: socket } of active) send(socket, { type: 'peers', peers })
+      this.announcePeers()
     } else if (current.kind === 'offer' || current.kind === 'request') {
       const partner = this.findPair(current.kind === 'offer' ? 'request' : 'offer')
       if (partner) retire(partner.ws, 4001, 'Pairing cancelled')
     }
+  }
+
+  // On the first event after a lease check is due, hold subsequent events
+  // until all due sessions have been revalidated. No timer wakes a quiet room.
+  private refresh() {
+    const db = this.env.MEMBERS
+    if (this.env.SAMECOUCH_AUTH_MODE !== 'hybrid' || !db) return
+    const now = Date.now()
+    const due = this.ctx.getWebSockets().flatMap((ws) => {
+      const value = state(ws)
+      if (
+        value.kind === 'retired' ||
+        !value.lease?.session ||
+        !value.lease.checkAt ||
+        value.lease.checkAt > now
+      )
+        return []
+      return [{ ws, session: value.lease.session }]
+    })
+    if (!due.length) return
+    return this.ctx.blockConcurrencyWhile(async () => {
+      let allowed: Map<string, number>
+      try {
+        allowed = await refreshSessions(db, [...new Set(due.map((entry) => entry.session))], now)
+      } catch {
+        // A failed read must never extend an unchecked lease.
+        allowed = new Map()
+      }
+      let membershipChanged = false
+      for (const { ws, session } of due) {
+        const value = state(ws)
+        if (value.kind === 'retired' || value.lease?.session !== session) continue
+        const until = allowed.get(session)
+        if (!until || until <= Date.now()) {
+          // Retire all revoked recipients before broadcasting a single roster.
+          if (value.kind === 'member') {
+            retire(ws, 4001, 'Sign in again')
+            membershipChanged = true
+          } else this.remove(ws, 4001, 'Sign in again')
+        } else {
+          value.lease.until = Math.min(value.lease.until, until)
+          value.lease.checkAt = now + refreshMs
+          save(ws, value)
+        }
+      }
+      if (membershipChanged) this.announcePeers()
+    })
   }
 
   // Expiry checks are event-driven. A repeating server timer would defeat hibernation.

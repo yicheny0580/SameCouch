@@ -6,7 +6,7 @@ For an update, use the existing Cloudflare projects and the same Chrome item. Th
 
 ## Install the GitHub release
 
-The [latest GitHub release](https://github.com/yicheny0580/SameCouch/releases/latest) is a public download. Each person still needs their own [approved email](access.md) to use the hosted relay. To run independently, use the [local setup](../README.md#try-it-locally).
+The [latest GitHub release](https://github.com/yicheny0580/SameCouch/releases/latest) is a public download. Each participant needs an [invited Gmail or Google Workspace account](access.md) to use the hosted relay. To run independently, use the [local setup](../README.md#try-it-locally).
 
 1. Download `SameCouch-VERSION.zip` and its `.zip.sha256` file. Use the named extension ZIP. GitHub’s automatic source archives contain unbuilt TypeScript.
 2. Check the checksum and, with a signed-in GitHub CLI, the build provenance. Substitute the release version below.
@@ -38,21 +38,23 @@ gh attestation verify "$archive" --repo "$repo" \
 
 The staging jobs pass an artifact ID and an independent digest to each consumer. CI rejects missing, additional or modified files. Deployment and publication read the same production artifact. Every file in that artifact is public. Membership, tokens, invitations, profiles and traces stay out of it. GitHub Release publication installs no project dependencies.
 
-[Extended playback](../.github/workflows/playback.yml) runs the eight-viewer scenario and two full episodes with both panels closed. Start it from Actions or run `gh workflow run playback.yml --ref main`. Enable `live` to add the [public player checks](live-sites.md) from a hosted runner. External account gates, ads, regional restrictions and media availability vary. A failed page response or a missing playable video fails the live check before toolbar activation. Verify the site works in a clean profile before investigating room sync. A signed-in production smoke test still needs two temporary profiles and an approved user.
+[Extended playback](../.github/workflows/playback.yml) runs the eight-viewer scenario and two full episodes with both panels closed. Start it from Actions or run `gh workflow run playback.yml --ref main`. Enable `live` to add the [public player checks](live-sites.md) from a hosted runner. External account gates, ads, regional restrictions and media availability vary. A failed page response or a missing playable video fails the live check before toolbar activation. Verify the site works in a clean profile before investigating room sync. The [signed-in production check](#3-reserve-the-extension-id-and-deploy-pages) needs interactive Google sign-in in two temporary profiles.
 
 The public repository has Dependabot alerts, security update pull requests, secret scanning and push protection enabled. Keep these on in GitHub’s code security settings. [Weekly checks](../.github/dependabot.yml) also cover the workspace and pinned actions. Review each patch and its lockfile, and wait for Quality before merging.
 
-After verification, [the deployment plan](../scripts/ci-targets.ts) checks that the commit is still the tip of `main` and compares it with the last production deployment. A new repo, a failed deployment or an explicit manual release selects both services. Changing just the extension and root version does not redeploy the room relay. The production job runs on a fresh runner and limits each production credential to its upload or policy step. The [final check](../scripts/check-deployment.ts) verifies Worker health, anonymous sign-in and WebSocket redirects, the invitation rewrite, privacy headers and the deployed static files. A rollout can take up to a minute to reach the production alias. Unexpected redirects fail immediately.
+After verification, [the deployment plan](../scripts/ci-targets.ts) checks that the commit is still the tip of `main` and compares it with the last production deployment. A new repo, a failed deployment or an explicit manual release selects both services. Changing just the extension and root version does not redeploy the room relay. On a hybrid Worker deployment, the production job checks the admin Access application and the D1 database, applies pending migrations and uploads the verified Worker without rebundling. It leaves membership changes to [the owner](access.md#change-who-can-use-the-service). The [final check](../scripts/check-deployment.ts) verifies Worker health, admin redirects, the Google sign-in response, anonymous WebSocket denials, the invitation rewrite, privacy headers and deployed files. It allows up to a minute for propagation. Before distribution, also run the signed-in browser check below.
 
-Use **Actions → Quality → Run workflow** on `main`. By default the manual run verifies only. Select **Verify main, apply beta access and deploy both Cloudflare services** for a deliberate redeploy, for example after rotating a credential. To retry a failed release, check the current main commit and address the failure first. The Worker and Pages uploads are independent. A failure after one upload can leave a partial deployment. Revert the offending source on `main` and verify both endpoints after the next run if rollback is needed.
+Use **Actions → Quality → Run workflow** on `main`. By default the manual run verifies only. Select **Verify main and deploy the configured access mode, Worker and Pages** for a deliberate redeploy, for example after rotating a credential. To retry a failed release, check the current main commit and address the failure first. The Worker and Pages uploads are independent. A failure after one upload can leave a partial deployment. Revert the offending source on `main` and verify both endpoints after the next run if rollback is needed.
 
-For a new installation, provision both services and reserve the Chrome item as described below. Follow the [hosted beta setup](access.md#one-time-cloudflare-setup). Configure these values in **Settings → Environments → production** and restrict deployments to the main branch. Then set the **repository variable** `SAMECOUCH_DEPLOY_ENABLED` to `true` to enable delivery.
+For a new installation, provision both services, reserve the Chrome item and follow [Google sign-in and D1 setup](identity-deploy.md). Configure **Settings → Environments → production** and restrict deployments to `main`. Then set the **repository variable** `SAMECOUCH_DEPLOY_ENABLED` to `true` to enable delivery.
 
-| Kind                  | Values                                                                                                                                                               |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Access secrets        | `SAMECOUCH_ALLOWED_EMAILS`, `SAMECOUCH_ACCESS_AUD`, `SAMECOUCH_ACCESS_POLICY_ID`, `SAMECOUCH_POLICY_TOKEN`                                                           |
-| Deployment secrets    | `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`                                                                                                                   |
-| Environment variables | `SAMECOUCH_JOIN_ORIGIN`, `SAMECOUCH_RELAY_ORIGIN`, `SAMECOUCH_ACCESS_ORIGIN`, `SAMECOUCH_PAGES_PROJECT`, `SAMECOUCH_PAGES_BRANCH` (`main`), `SAMECOUCH_EXTENSION_ID` |
+| Kind                          | Values                                                                                                                                                                                             |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deployment secrets            | `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`                                                                                                                                                 |
+| Identity and database secrets | [Owner, admin audience, Google web client and D1 settings](identity-deploy.md#provision-once)                                                                                                      |
+| Environment variables         | `SAMECOUCH_AUTH_MODE=hybrid`, `SAMECOUCH_JOIN_ORIGIN`, `SAMECOUCH_RELAY_ORIGIN`, `SAMECOUCH_ACCESS_ORIGIN`, `SAMECOUCH_PAGES_PROJECT`, `SAMECOUCH_PAGES_BRANCH` (`main`), `SAMECOUCH_EXTENSION_ID` |
+
+Set the mode explicitly. An unset or empty mode preserves the [legacy PIN deployment](access.md#legacy-access-rollback) for older installations. The hybrid deployment does not read or sync a GitHub member list.
 
 Use a dedicated [account token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/). Track the actual policy and expiration in the private release record. For rotation, create the replacement first, update the environment secret through Settings or standard input to `gh secret set`, run a manual release, verify its endpoints, then revoke the old credential. Keep Cloudflare credentials out of repository files and command arguments.
 
@@ -81,9 +83,9 @@ The local extension is in `apps/extension/dist`. **Never upload it.** It has loo
 
 ## 2. Provision the relay and invitation origin
 
-The Worker uses one Durable Object class with a SQLite-backed migration. Room and pairing instances have independent names. No SQL or storage calls are needed. Review [the Worker configuration](../apps/worker/wrangler.jsonc) before the first deployment. If that name already belongs to another application, choose a new dedicated name before deploying.
+The Worker uses one Durable Object class for independently named rooms and pairing requests. D1 stores membership and session records separately. The database holds no room keys, chat or playback history. Verify that the [configured Worker](../apps/worker/wrangler.jsonc) is dedicated to SameCouch before deploying. The hybrid deploy script checks the names `samecouch-relay` and `samecouch-members`.
 
-Authenticate to the selected account. Verify the account in your own terminal. The following commands create or change public services.
+Authenticate to the selected account. Verify the account in your own terminal. The dry run checks the build without uploading it.
 
 ```sh
 pnpm --filter @samecouch/worker exec wrangler login
@@ -103,18 +105,19 @@ In this pinned CLI the Pages `--force` flag keeps provisioning on Pages. Recheck
 
 Copy [.env.example](../.env.example) to an ignored `.env` and set the public values. The release commands read public settings from environment variables. Wrangler handles authentication separately.
 
-| Variable                  | Value                                                                       |
-| ------------------------- | --------------------------------------------------------------------------- |
-| `SAMECOUCH_JOIN_ORIGIN`   | The assigned HTTPS Pages origin, with no path or trailing slash             |
-| `SAMECOUCH_ACCESS_ORIGIN` | HTTPS Zero Trust team origin for the login checks, without a trailing slash |
-| `SAMECOUCH_RELAY_ORIGIN`  | The deployed Worker origin using WSS, with no path or trailing slash        |
-| `SAMECOUCH_PAGES_PROJECT` | Existing Pages project name                                                 |
-| `SAMECOUCH_PAGES_BRANCH`  | Production branch of that project. Defaults to main.                        |
-| `SAMECOUCH_EXTENSION_ID`  | Leave empty until the first draft has an ID.                                |
+| Variable                  | Value                                                                   |
+| ------------------------- | ----------------------------------------------------------------------- |
+| `SAMECOUCH_AUTH_MODE`     | Set to `hybrid` for Google sign-in during the deployed check.           |
+| `SAMECOUCH_JOIN_ORIGIN`   | The assigned HTTPS Pages origin, with no path or trailing slash         |
+| `SAMECOUCH_ACCESS_ORIGIN` | HTTPS Zero Trust team origin for admin checks, without a trailing slash |
+| `SAMECOUCH_RELAY_ORIGIN`  | The deployed Worker origin using WSS, with no path or trailing slash    |
+| `SAMECOUCH_PAGES_PROJECT` | Existing Pages project name                                             |
+| `SAMECOUCH_PAGES_BRANCH`  | Production branch of that project. Defaults to main.                    |
+| `SAMECOUCH_EXTENSION_ID`  | Leave empty until the first draft has an ID.                            |
 
 An optional `SAMECOUCH_SUBMITTED_SHA256` pins the ZIP digest from a separate submission record. Before testing a new candidate, clear the prior version's digest. At submission, retain the actual ZIP and its hash separately from the build output and pin that value when testing again. A checksum generated alongside a rebuild cannot identify the original upload on its own.
 
-Load your locally edited settings in a POSIX shell, then run the checks below. The health route should return a successful JSON response after the first configured production delivery. A live Worker deploy needs the private membership binding. For initial provisioning, reserve the relay hostname and configure Access before deploying through Actions.
+Load your locally edited settings in a POSIX shell, then run the checks below. The health route should return a successful JSON response after the first configured production delivery. Reserve the relay hostname before registering the Google callback and the owner-only Access application. Keep identity credentials and the database ID in the production environment.
 
 ```sh
 set -a
@@ -128,10 +131,18 @@ The archive contains the extension at the ZIP root with a SHA-256 sidecar. The a
 ## 3. Reserve the extension ID and deploy Pages
 
 1. In the [Chrome Web Store developer dashboard](https://chrome.google.com/webstore/devconsole), create a draft using the ZIP from `artifacts/store`. Keep it unpublished. Record the 32-character item ID.
-2. Set `SAMECOUCH_EXTENSION_ID` locally, reload the environment, run `pnpm package:store` again, then configure the [private Access application](access.md#one-time-cloudflare-setup) and run the production workflow with deployment enabled. For a local rehearsal use `pnpm run deploy pages --dry-run`. Both deployment targets reject unknown flags before starting work. The Pages rehearsal builds and validates the site without uploading. The extension ID controls the install link on the authenticated Worker page.
+2. Set `SAMECOUCH_EXTENSION_ID` locally, reload the environment, run `pnpm package:store` again, then complete [identity provisioning](identity-deploy.md#provision-once) and run the production workflow with deployment enabled. For a local rehearsal use `pnpm run deploy pages --dry-run`. Both deployment targets reject unknown flags before starting work. The Pages rehearsal builds and validates the site without uploading. The extension ID controls the install link on the authenticated Worker page.
 3. Verify the **production** alias serves `/privacy.html` and rewrites `/j/<room-id>` to the static entry point. Test a throwaway invitation with no extension installed. The Sign in link should open the relay’s `/v1/sign-in` page without the invitation key. After verification, its install button should link to that exact ID. An unpublished item may be unavailable to ordinary profiles until approved. Test with an authorized publisher or tester profile.
 4. Check the deployed HTTP responses for `Referrer-Policy: no-referrer` and a CSP with `connect-src 'none'`. Keep the invitation site free of analytics and third-party JavaScript. A script running there could read the fragment. Use a dedicated trusted origin.
-5. With the same settings loaded, run `pnpm smoke:deployed` in a terminal. Enter the approved email and one-time PIN for each temporary profile when prompted. Both can use the same approved mailbox. The prompts hide input. To type directly into Cloudflare’s login page instead, run `SAMECOUCH_BROWSER_LOGIN=1 pnpm smoke:deployed`. Complete the host profile first. The guest window then comes to the front. Each sign-in has a ten-minute limit. Never supply those values in command arguments or CI. The command checks the ZIP checksum, compares every packaged file with the unpacked extension and verifies the two production HTML responses, privacy headers and Worker health. Two disposable Chromium profiles then use the [W3C media page](https://www.w3.org/2010/05/video/mediaevents.html). The guest opens a real invitation before installation. Only same-origin requests for expected files are allowed while the key is present. The check verifies live asset bytes without following redirects, the Store destination and automatic panel opening on join. Both profiles must control playback across a reload. Each session checkpoint count must go from one to zero after leaving. This requires network access, sends test traffic to the configured deployment and never needs a saved login. Disable tracing and debug logging to keep temporary invites out of reports.
+5. With the release settings loaded, run the [deployed check](../e2e/deployed.ts) from an interactive desktop.
+
+   ```sh
+   SAMECOUCH_AUTH_MODE=hybrid pnpm smoke:deployed
+   ```
+
+   Complete Google sign-in in the host window, then in the guest window. Each has a ten-minute limit. The same invited Gmail or Google Workspace account can sign in to both temporary profiles. Enter credentials only in the browser. Keep tracing and debug logging off. For a [legacy PIN deployment](access.md#legacy-access-rollback), use `SAMECOUCH_AUTH_MODE=access SAMECOUCH_BROWSER_LOGIN=1 pnpm smoke:deployed` instead.
+
+The check compares the ZIP, checksum and unpacked files, then verifies the deployed services. The guest opens a real invitation before installation. While the key is present, only expected same-origin assets can load. The check verifies the Store destination, automatic panel opening on join, playback control across reloads on the [W3C media page](https://www.w3.org/2010/05/video/mediaevents.html) and cleanup of both profile checkpoints after leaving.
 
 ## 4. Publish and verify distribution
 
@@ -146,9 +157,11 @@ Set the item to **Unlisted** under [distribution](https://developer.chrome.com/d
 | Required invite host        | Hand off the user's clicked private invitation to the extension.                                      |
 | Optional host access        | Ask for specific player hosts or authorized series recovery only when requested.                      |
 
-The beta update must disclose Cloudflare Access email verification, authentication data, nicknames, room access credentials, chat, IP addresses, selected pages, playback interactions and page metadata. The connection IP falls under Chrome’s Location category. SameCouch performs no geolocation. Keep the [privacy page](../apps/web/privacy.html) and form consistent when any data flow changes. The invitation homepage must link to the [Limited Use disclosure](https://developer.chrome.com/docs/webstore/program-policies/limited-use). Use the canonical `/privacy` address in the Store. Pages redirects `/privacy.html` there.
+Keep the Store disclosure current for Google sign-in, verified email and Google account ID, member and session records, owner administration through Cloudflare Access, nicknames, room access credentials, chat, IP addresses, selected pages, playback interactions and page metadata. The connection IP falls under Chrome’s Location category. SameCouch performs no geolocation. Keep the [privacy page](../apps/web/privacy.html) and form consistent when any data flow changes. The invitation homepage must link to the [Limited Use disclosure](https://developer.chrome.com/docs/webstore/program-policies/limited-use). Use the canonical `/privacy` address in the Store. Pages redirects `/privacy.html` there.
 
-Before submitting this update, arrange owner-approved reviewer access through the Store testing instructions. No public bypass is available. An approved reviewer can install the item in two profiles, sign in to the hosted relay in each, and open the W3C example. Click `play()` then `pause()`. In the first profile, use the toolbar icon, **Create room**, **Share current video** and **Copy invite**. In the other, open the extension from the video tab, paste the invitation, choose **Join** and **Attach my video**. Check play, guest pause, guest seek, chat, refresh and explicit leave. The local build remains account-free.
+Before submission, [set up the reviewer account](access.md#chrome-web-store-reviewer) through the Store's private Test instructions. A new reviewer claims the link once. For repeat reviews or a second Chrome profile, use the same Google account to sign in normally. Only the owner can replace the reviewer. Include the following playback steps in the instructions.
+
+Install the item, sign in and open the [W3C example](https://www.w3.org/2010/05/video/mediaevents.html) in both profiles. Click `play()` then `pause()`. In the first profile, use the toolbar icon, **Create room**, **Share current video** and **Copy invite**. In the other, open the extension from the video tab, paste the invitation, choose **Join** and **Attach my video**. Check play, guest pause, guest seek, chat, refresh and explicit leave. The local build remains account-free.
 
 After review and publication, install by unlisted link in two fresh Chrome profiles. Check join, code approval, playback, navigation, recovery and a full [live-site pass](../apps/playground/README.md#live-site-checks). Try installation while an invite tab remains open. Check browser requests for unexpected parameters and analytics using throwaway data.
 
@@ -168,10 +181,10 @@ To enable automated **updates** after the first Store publication, create a main
 
 ### Optional room expiry check
 
-With the matching release ZIP, unpacked extension, Pages build and release variables, run `SAMECOUCH_EXPIRY_TEST=1 pnpm smoke:deployed`. After the normal join, playback and refresh checks, it closes both video tabs, keeps both Chrome profiles open, and waits through the ten-minute no-player interval. It checks that each profile clears the room checkpoint and releases the offscreen document. This exercises a real room without inspecting Cloudflare memory. Run the default smoke separately for explicit leave.
+With the matching release ZIP, unpacked extension, Pages build and release variables, run `SAMECOUCH_AUTH_MODE=hybrid SAMECOUCH_EXPIRY_TEST=1 pnpm smoke:deployed`. After the normal join, playback and refresh checks, it closes both video tabs, keeps both Chrome profiles open, and waits through the ten-minute no-player interval. It checks that each profile clears the room checkpoint and releases the offscreen document. This exercises a real room without inspecting Cloudflare memory. Run the default smoke separately for explicit leave.
 
 ## Operating cost and failure limits
 
 [Cloudflare’s Durable Object pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) applies a 20-to-1 request ratio to incoming WebSocket messages. At one application clock probe every 20 seconds, steady clock traffic alone is about nine Durable Object request units per connected browser-hour. Handshakes, interactions, pairing, abuse, Worker requests and active execution add usage. Check current limits and the deployed account's dashboard before promising a cost. The design targets free-tier use for a private group. A zero bill is not guaranteed.
 
-The hosted service requires Access before upgrading any socket. Per-room limits cannot cap traffic from an approved client across many room IDs. Public health and sign-in endpoints remain reachable. Review request counts and alerts, especially before widening distribution. Keep production logs free of payloads, full invitation links and personal data. Revoking a leaked invite requires a new room. If the deployment is degraded, stop issuing new invitations and use a fresh room after recovery. There is no persistent chat or playback history to restore.
+The Worker checks a member session before each WebSocket upgrade. D1 queries also run when an active room or pairing request has sessions due for [revalidation](architecture.md#hosted-access). Monitor D1 usage separately. Per-room limits cannot cap traffic across many room IDs. Health and sign-in routes remain public. Review request counts and alerts, especially before widening distribution. Keep production logs free of payloads, full invitation links and personal data. Revoking a leaked invite requires a new room. If the deployment is degraded, stop issuing new invitations and use a fresh room after recovery. There is no persistent chat or playback history to restore.

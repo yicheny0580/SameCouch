@@ -23,14 +23,44 @@
           SameCouch uses and shares data only to run and secure your watch room. It complies with
           the Chrome Web Store User Data Policy, including its Limited Use requirements.
         </p>
-        <h2>Email verification</h2>
+        <h2>Google sign-in</h2>
         <p>
-          The hosted beta requires an approved email for every host and guest. Cloudflare Access
-          sends a one-time code, processes your email and sign-in details, and sets a browser cookie
-          for up to 24 hours. Cloudflare may retain sign-in logs. The operator manages the list in
-          private GitHub deployment settings and Cloudflare. The relay checks membership on
-          connection. Your email is never added to room messages or shown to other viewers. Local
-          development does not use this sign-in.
+          Hosts and guests need an invitation to the hosted beta. Sign in with your approved Gmail
+          or Google Workspace account. SameCouch requests only your Google account ID and verified
+          email address (<code>openid email</code>). It discards Google’s tokens after verification
+          and never adds your email to room messages. Local development skips sign-in.
+        </p>
+        <p>
+          A temporary cookie connects Google’s response to your sign-in. If you claim a Chrome Web
+          Store review invitation, a second cookie carries the invitation through sign-in. Both
+          cookies last up to 10 minutes.
+        </p>
+        <p>
+          Each Chrome profile gets a secure, HTTP-only session cookie for up to 24 hours.
+          <code>SameSite=None</code> lets Chrome send it to the relay when the extension connects.
+          Choose Sign out on your account page to end that session early.
+        </p>
+        <h2>Membership records</h2>
+        <p>
+          Cloudflare D1 stores your email, Google account ID, membership status, access dates and
+          last sign-in until the owner removes your membership. Suspension and expiry stop access
+          but keep this record. Session records include a hash of the cookie value and the session’s
+          start and expiry times.
+        </p>
+        <p>
+          Cloudflare Access protects the owner’s dashboard. The owner can see your membership and
+          session count, revoke sessions, suspend access or remove your membership. Removal deletes
+          your membership and sessions.
+        </p>
+        <p>
+          A separate log records membership changes, including the action, time and affected email.
+          The dashboard shows the latest 12 changes. On account activity or dashboard visits,
+          SameCouch keeps only the latest 100 changes from the past 30 days. Older entries can
+          remain until the next cleanup.
+        </p>
+        <p>
+          If you still see an email code during the rollout, Cloudflare Access verifies your
+          approved email and sets a cookie for up to 24 hours. Cloudflare may retain sign-in logs.
         </p>
         <h2>What friends receive</h2>
         <p>
@@ -81,8 +111,8 @@
         <h2>Questions and removal</h2>
         <p>
           Use Leave room to disconnect. You can clear local information by removing the extension.
-          For privacy questions, use the developer contact in the SameCouch Chrome Web Store
-          listing.
+          To request membership removal or ask a privacy question, use the developer contact in the
+          SameCouch Chrome Web Store listing.
         </p>
       </article>
     </main>

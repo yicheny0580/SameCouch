@@ -4,7 +4,7 @@ A Chromium extension that synchronizes existing video players for two to eight f
 
 [Download the latest ZIP](https://github.com/yicheny0580/SameCouch/releases/latest) · [Install and verify](docs/release.md#install-the-github-release) · [Changelog](https://github.com/yicheny0580/SameCouch/blob/main/CHANGELOG.md) · [Builds](https://github.com/yicheny0580/SameCouch/actions/workflows/quality.yml)
 
-The hosted service is a **private beta**. Every participant needs an approved email as well as an invitation to join someone else’s room. [Manage beta access](docs/access.md) through GitHub’s production environment.
+The hosted service is an **invite-only beta**. Hosts and guests sign in with an approved Gmail or Google Workspace account. To join someone else's room, you also need an invitation or an approved pairing code. The owner [manages members](docs/access.md) at `/admin` on the relay.
 
 ## Try it locally
 
@@ -58,7 +58,7 @@ The local build grants access to the lab and points at localhost. It works acros
 | `pnpm audit:deps`     | Registry advisory check. Requires network access.                                                                                                                                                  |
 | `pnpm check:docs`     | Check local links and export all decisions and alternatives to `artifacts/SameCouch-decisions.md`                                                                                                  |
 | `pnpm smoke:live`     | Opt-in tests on three video sites and Google's ad insertion demo in two fresh profiles. See [live results](docs/live-sites.md).                                                                    |
-| `pnpm smoke:deployed` | Opt-in check of the Store ZIP and deployed services with two fresh Chromium profiles and the public W3C sample. See [release checks](docs/release.md#3-reserve-the-extension-id-and-deploy-pages). |
+| `pnpm smoke:deployed` | Set `SAMECOUCH_AUTH_MODE=hybrid` for interactive Google sign-in in two fresh profiles against the hosted relay. See [release checks](docs/release.md#3-reserve-the-extension-id-and-deploy-pages). |
 
 Run `pnpm format` to apply formatting. `SAMECOUCH_IDLE_TEST=1 pnpm verify` includes the slower idle relay test. For two 204-second episodes at normal speed with both panels closed, use `pnpm test:soak`. Playwright requires the full Chromium binary. On Linux use `pnpm exec playwright install --with-deps chromium` for browser system libraries.
 
@@ -74,7 +74,7 @@ Run `pnpm format` to apply formatting. `SAMECOUCH_IDLE_TEST=1 pnpm verify` inclu
 - [Release steps and remaining live checks](docs/release.md)
 - [Privacy notice](apps/web/privacy.html)
 
-The v1 boundary excludes capture and screen sharing, persistent accounts and history, shared playlists, DRM adapters, userscripts, other browsers and video overlays beyond a required playback or unmute prompt.
+The hosted service keeps [membership and session records](docs/architecture.md#hosted-access). It stores no watch or chat history in the database. The v1 boundary excludes capture and screen sharing, shared playlists, DRM adapters, userscripts, other browsers and video overlays beyond a required playback or unmute prompt.
 
 ## License
 

@@ -34,6 +34,8 @@ export function targets(files?: string[]) {
   const worker = files.some(
     (file) =>
       file.startsWith('apps/worker/src/') ||
+      file.startsWith('apps/worker/migrations/') ||
+      file === 'scripts/check-access.ts' ||
       file === 'scripts/access.ts' ||
       file === 'scripts/sync-access.ts' ||
       file.startsWith('packages/protocol/src/') ||

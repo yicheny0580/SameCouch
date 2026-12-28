@@ -73,7 +73,7 @@ describe('private deployment configuration', () => {
   it('removes the private temporary file even after an unsuccessful upload', async () => {
     let path = ''
     await expect(
-      withBinding('fixture', async (file) => {
+      withBinding({ SAMECOUCH_ACCESS: 'fixture' }, async (file) => {
         path = file
         expect((await stat(file)).mode & 0o777).toBe(0o600)
         expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ SAMECOUCH_ACCESS: 'fixture' })

@@ -1,22 +1,43 @@
-import { parseConfig, type AccessConfig } from './access-config'
+import type { D1Database } from '@cloudflare/workers-types'
+import { parseIdentityConfig, parseConfig, type AccessConfig } from './access-config'
 
 export interface AccessEnv {
   SAMECOUCH_ACCESS?: string
+  SAMECOUCH_AUTH_MODE?: string
+  SAMECOUCH_IDENTITY?: string
+  MEMBERS?: D1Database
   SAMECOUCH_LOCAL?: string
 }
 
 export interface Lease {
   revision: string
   until: number
+  session?: string
+  checkAt?: number
 }
 
-export function local(env: AccessEnv, url: URL) {
+function localOnly(env: AccessEnv) {
   return (
     env.SAMECOUCH_LOCAL === '1' &&
     env.SAMECOUCH_ACCESS === undefined &&
-    url.protocol === 'http:' &&
-    url.hostname === '127.0.0.1'
+    env.SAMECOUCH_AUTH_MODE === undefined &&
+    env.SAMECOUCH_IDENTITY === undefined &&
+    env.MEMBERS === undefined
   )
+}
+
+export function legacy(env: AccessEnv) {
+  if (
+    env.SAMECOUCH_AUTH_MODE === 'access' ||
+    (env.SAMECOUCH_AUTH_MODE === undefined &&
+      env.SAMECOUCH_IDENTITY === undefined &&
+      env.MEMBERS === undefined)
+  )
+    return parseConfig(env.SAMECOUCH_ACCESS)
+}
+
+export function local(env: AccessEnv, url: URL) {
+  return localOnly(env) && url.protocol === 'http:' && url.hostname === '127.0.0.1'
 }
 
 // Access mediates the hostname before the Worker. Only the runtime's validated
@@ -57,8 +78,20 @@ export async function authorize(
 
 // Parse the policy once per object wakeup, outside the message loop.
 export function leaseValidator(env: AccessEnv) {
-  const dev = env.SAMECOUCH_LOCAL === '1' && env.SAMECOUCH_ACCESS === undefined
-  const revision = parseConfig(env.SAMECOUCH_ACCESS)?.revision
+  if (env.SAMECOUCH_AUTH_MODE === 'hybrid') {
+    const configured = !!env.MEMBERS && !!parseIdentityConfig(env.SAMECOUCH_IDENTITY)
+    return (lease?: Lease) =>
+      configured &&
+      !!lease &&
+      lease.revision === 'd1' &&
+      typeof lease.session === 'string' &&
+      /^[0-9a-f-]{36}$/.test(lease.session) &&
+      Number.isSafeInteger(lease.checkAt) &&
+      Number.isSafeInteger(lease.until) &&
+      lease.until > Date.now()
+  }
+  const dev = localOnly(env)
+  const revision = legacy(env)?.revision
   return (lease?: Lease) =>
     dev
       ? !lease

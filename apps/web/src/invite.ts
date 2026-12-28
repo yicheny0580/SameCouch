@@ -21,7 +21,7 @@ if (install && status && document.querySelector<HTMLButtonElement>('[data-join]'
   }
   if (!invitation) {
     status.textContent = SAMECOUCH_SIGN_IN
-      ? 'Sign in with an approved email to install SameCouch or join a room.'
+      ? 'Sign in with your approved account to install SameCouch or join a room.'
       : 'Open your full invite link or enter a code in the local extension.'
     const title = document.querySelector('h1')
     if (title) title.textContent = 'Join a room'

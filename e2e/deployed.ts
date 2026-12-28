@@ -5,7 +5,7 @@ import { Writable } from 'node:stream'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { validateStoreArchive } from '../scripts/artifacts'
-import { accessOrigin, expectedLogin } from '../scripts/check-access'
+import { accessOrigin, authMode, expectedLogin, expectedGoogleLogin } from '../scripts/check-access'
 import { checkDeployment } from '../scripts/check-deployment'
 import { releaseConfig } from '../scripts/release-config'
 import { triggerAction } from './chromium'
@@ -22,7 +22,8 @@ if (!config.out || process.env.DEBUG || process.env.PWDEBUG)
 const extension = resolve(config.out, 'extension')
 const example = 'https://www.w3.org/2010/05/video/mediaevents.html'
 const timeout = 20_000
-const browserLogin = process.env.SAMECOUCH_BROWSER_LOGIN === '1'
+const google = authMode(process.env.SAMECOUCH_AUTH_MODE) === 'hybrid'
+const browserLogin = google || process.env.SAMECOUCH_BROWSER_LOGIN === '1'
 
 // Keep email and PIN off the command line, disk, diagnostic logs and shell history.
 async function prompt(label: string) {
@@ -51,49 +52,67 @@ async function prompt(label: string) {
 async function signInProfile(profile: BrowserContext, role: string) {
   const page = await profile.newPage()
   try {
-    await page.goto(signIn)
-    const login = new URL(page.url())
-    const tenant = accessOrigin()
-    if (!expectedLogin(login, new URL(signIn), tenant)) throw new Error()
-    if (browserLogin) {
+    if (google) {
+      // Check the first hop in memory. Google can redirect again before the page
+      // loads. Never accept passwords, cookies or Google codes in the terminal.
+      const first = page.waitForResponse((r) => r.url() === signIn)
+      const [response] = await Promise.all([first, page.goto(signIn)])
+      const target = await response.headerValue('location')
+      if (!target || !expectedGoogleLogin(new URL(target), new URL(signIn))) throw new Error()
       await page.bringToFront()
-      console.log(
-        role + ' profile ready. Complete the email and PIN in its temporary browser window.',
+      console.log(role + ' profile ready. Sign in with an invited Google account in that window.')
+      await page.waitForURL(
+        (url) => url.origin === new URL(signIn).origin && url.pathname === '/account',
+        { timeout: 600_000 },
       )
-      await page.waitForURL(signIn, { timeout: 600_000 })
     } else {
-      async function enter(input: Locator, label: string) {
-        const value = await prompt(role + ' ' + label)
-        const destination = await input.evaluate((node: HTMLInputElement) => node.form?.action)
-        if (
-          new URL(page.url()).origin !== tenant ||
-          !destination ||
-          new URL(destination).origin !== tenant
+      await page.goto(signIn)
+      const login = new URL(page.url())
+      const tenant = accessOrigin()
+      if (!expectedLogin(login, new URL(signIn), tenant)) throw new Error()
+      if (browserLogin) {
+        await page.bringToFront()
+        console.log(
+          role + ' profile ready. Complete the email and PIN in its temporary browser window.',
         )
-          throw new Error()
-        await input.fill(value)
+        await page.waitForURL(signIn, { timeout: 600_000 })
+      } else {
+        async function enter(input: Locator, label: string) {
+          const value = await prompt(role + ' ' + label)
+          const destination = await input.evaluate((node: HTMLInputElement) => node.form?.action)
+          if (
+            new URL(page.url()).origin !== tenant ||
+            !destination ||
+            new URL(destination).origin !== tenant
+          )
+            throw new Error()
+          await input.fill(value)
+        }
+        const email = page.locator('input[name=email]')
+        await email.waitFor()
+        await enter(email, 'approved email')
+        await page.locator('button[form=totp-form]').click()
+        await page.waitForLoadState('domcontentloaded')
+        const code = page.locator('input[name=code], input[autocomplete=one-time-code]').first()
+        await code.waitFor()
+        if (new URL(page.url()).origin !== login.origin) throw new Error()
+        await enter(code, 'one-time PIN')
+        await code.press('Enter')
+        await page.waitForURL(signIn)
       }
-      const email = page.locator('input[name=email]')
-      await email.waitFor()
-      await enter(email, 'approved email')
-      await page.locator('button[form=totp-form]').click()
-      await page.waitForLoadState('domcontentloaded')
-      const code = page.locator('input[name=code], input[autocomplete=one-time-code]').first()
-      await code.waitFor()
-      if (new URL(page.url()).origin !== login.origin) throw new Error()
-      await enter(code, 'one-time PIN')
-      await code.press('Enter')
-      await page.waitForURL(signIn)
     }
     await expect(page.getByRole('heading', { name: 'Signed in to SameCouch' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Install for Chrome' })).toHaveAttribute(
       'href',
       'https://chromewebstore.google.com/detail/' + config.listing,
     )
-    console.log(role + ' Access sign-in and install destination verified.')
+    console.log(role + ' sign-in and install destination verified.')
   } catch {
     throw new Error(
-      role + ' sign-in failed. Check the approved email, Access page and one-time PIN.',
+      role +
+        (google
+          ? ' sign-in failed. Check your Google account and membership.'
+          : ' sign-in failed. Check the approved email, Access page and one-time PIN.'),
     )
   } finally {
     await page.close()

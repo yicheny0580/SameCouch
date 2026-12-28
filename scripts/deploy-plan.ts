@@ -1,10 +1,12 @@
 import { resolve } from 'node:path'
+import { authMode } from './check-access'
 import { listingId, releaseConfig } from './release-config'
 
 interface DeploymentPlan {
   build?: string[]
   pages?: ReturnType<typeof releaseConfig>
   upload?: string[]
+  migrate?: string[]
 }
 
 // Validate every argument before invoking the CLI. In particular, a dry run
@@ -17,16 +19,32 @@ export function deploymentPlan(args: string[], env: NodeJS.ProcessEnv): Deployme
     throw new Error('Usage: pnpm run deploy <worker|pages> [--dry-run|--from-ci]')
   if (staged && env.SAMECOUCH_BUILD !== 'store')
     throw new Error('Only production bundles can deploy.')
+  const mode = authMode(env.SAMECOUCH_AUTH_MODE)
   const wrangler = ['--filter', '@samecouch/worker', 'exec', 'wrangler']
   if (target === 'worker') {
+    // Wrangler retains old secrets across upgrades. Pin the active binding on
+    // the same version that receives the new secret and the tested Worker.
+    const select = ['--var', 'SAMECOUCH_AUTH_MODE:' + mode]
+    if (
+      !dry &&
+      mode === 'hybrid' &&
+      (!staged || env.GITHUB_REF !== 'refs/heads/main' || env.GITHUB_ACTIONS !== 'true')
+    )
+      throw new Error('Deploy hybrid membership through the main Actions workflow.')
     if (staged) {
       const entry = resolve(releaseConfig(env).out!, 'worker/index.js')
-      return { upload: [...wrangler, 'deploy', entry, '--config', 'wrangler.jsonc', '--no-bundle'] }
+      const upload = [...wrangler, 'deploy', entry, '--no-bundle', ...select]
+      return mode === 'hybrid'
+        ? {
+            upload,
+            migrate: [...wrangler, 'd1', 'migrations', 'apply', 'MEMBERS', '--remote', '--force'],
+          }
+        : { upload: [...upload, '--config', 'wrangler.jsonc'] }
     }
     // The workers.dev hostname may be unknown before first deployment.
     return {
       build: [...wrangler, 'deploy', '--dry-run', '--outdir', 'dist'],
-      upload: dry ? undefined : [...wrangler, 'deploy'],
+      upload: dry ? undefined : [...wrangler, 'deploy', ...select],
     }
   }
   if (env.SAMECOUCH_BUILD !== 'store') throw new Error('Deploy only the Store invitation site.')

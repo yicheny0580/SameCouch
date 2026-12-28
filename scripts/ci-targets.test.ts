@@ -49,6 +49,8 @@ describe('Cloudflare production targets', () => {
   it('includes relay config and the wire dependency', () => {
     for (const file of [
       'apps/worker/wrangler.jsonc',
+      'apps/worker/migrations/0001_members.sql',
+      'scripts/check-access.ts',
       'scripts/access.ts',
       'scripts/sync-access.ts',
       'apps/worker/src/index.ts',
