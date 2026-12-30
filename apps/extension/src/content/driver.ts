@@ -23,7 +23,11 @@ export class Driver implements MediaDriver<DriverSync> {
   readonly entry: Entry
   private readonly video: HTMLVideoElement
   private readonly listeners = new AbortController()
-  private readonly drift = new DriftController()
+  private readonly drift = new DriftController(() =>
+    document.visibilityState === 'visible' ? this.video.getVideoPlaybackQuality?.() : undefined,
+  )
+  private syncIssue?: Report['syncIssue']
+  private reportedIssue?: Report['syncIssue']
   private readonly intent = new IntentGuard()
   private autoplay: Autoplay
   private awaitingSite = false
@@ -145,7 +149,8 @@ export class Driver implements MediaDriver<DriverSync> {
     const now = performance.now()
     if (holdRev !== previousHold) this.lastState = undefined
     const adjusted = (goal.offset ?? 0) !== (this.goal.offset ?? 0)
-    const changed = goal.seekRev !== this.goal.seekRev || adjusted
+    const match = goal.matchTime && this.syncIssue === 'drifted'
+    const changed = goal.seekRev !== this.goal.seekRev || adjusted || match
     // A manually aligned, stitched edition may be longer than the original.
     // A later rescan must not mistake that deliberate change for a new player.
     if (this.goal.manualAd && !goal.manualAd && duration(this.video) > 120) {
@@ -226,6 +231,7 @@ export class Driver implements MediaDriver<DriverSync> {
     this.needsPlayable = false
     this.cancelGesture()
     this.drift.reset()
+    this.syncIssue = undefined
     this.lastMoved = performance.now()
     this.awaiting = undefined
     this.correctionDue = 0
@@ -375,15 +381,20 @@ export class Driver implements MediaDriver<DriverSync> {
       if (now - this.bufferingSince >= 15_000)
         detail ??= 'Still loading. Check the video or choose another tab.'
     } else this.bufferingSince = undefined
+    const syncIssue =
+      state === 'ready' && (!command || command.action === 'pause') ? this.syncIssue : undefined
+    if (state !== 'ready') this.drift.interrupt()
     if (
       !command &&
       state === this.lastState &&
+      syncIssue === this.reportedIssue &&
       detail === this.lastDetail &&
       now - this.lastReport < heartbeatMs
     )
       return
     this.lastReport = now
     this.lastState = state
+    this.reportedIssue = syncIssue
     this.lastDetail = detail
     this.send({
       videoId: this.entry.id,
@@ -396,6 +407,7 @@ export class Driver implements MediaDriver<DriverSync> {
         : this.video.currentTime,
       rate: command?.action === 'rate' ? this.video.playbackRate : this.goal.rate,
       detail,
+      syncIssue,
       ...command,
     })
   }
@@ -567,9 +579,11 @@ export class Driver implements MediaDriver<DriverSync> {
         rate: goal.rate,
         actualRate: video.playbackRate,
         playing,
+        running: !video.paused && !video.seeking && video.readyState >= 3,
         seekRev: goal.seekRev,
         precise: goal.precise,
       })
+      this.syncIssue = correction.syncIssue
       this.setRate(correction.rate)
       if (correction.needsAlignment && !waiting) {
         this.active = false
@@ -612,7 +626,10 @@ export class Driver implements MediaDriver<DriverSync> {
       return
     }
     this.active = !video.seeking && video.readyState >= 2
-    this.report('ready', this.autoplay.muted ? 'Click to unmute on the video' : undefined)
+    this.report(
+      'ready',
+      this.autoplay.muted && !this.syncIssue ? 'Click to unmute on the video' : undefined,
+    )
   }
 
   close(pause: boolean, restore = true): void {

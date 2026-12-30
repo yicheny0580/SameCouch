@@ -43,6 +43,13 @@ export function position(anchor: PlaybackAnchor | null, now: number): number {
 }
 
 export const active = (state: Presence) => state !== 'waiting' && state !== 'away'
+
+export function hasOtherPlayer(room: Room, me: string) {
+  return Object.entries(room.members).some(
+    ([id, m]) => id !== me && active(m.state) && m.state !== 'missing',
+  )
+}
+
 export function holds(room: Room): Member[] {
   return Object.values(room.members).filter(
     (m) =>

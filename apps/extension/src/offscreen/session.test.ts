@@ -334,6 +334,31 @@ describe('following explicit host shares', () => {
 })
 
 describe('room-to-player coordination', () => {
+  it('keeps playback strain private and scopes a local catch-up to the current player', async () => {
+    const { session, report, route, episode } = setup()
+    const generation = session.selection.current!.generation
+    const match = { action: 'match-time', generation, episode } as const
+    const jumps = () =>
+      route.mock.calls.filter(
+        ([m]) => m.type === 'driver' && m.message.type === 'sync' && m.message.matchTime,
+      )
+    report({ syncIssue: 'slow' })
+    expect(session.view().syncIssue).toBe('slow')
+    expect(session.save()).not.toHaveProperty('syncIssue')
+    await session.action(match)
+    report({ syncIssue: 'drifted' })
+    await session.action({ ...match, generation: generation + 1 })
+    await session.action({ ...match, episode: episode + 1 })
+    expect(jumps()).toHaveLength(0)
+    await session.action(match)
+    expect(jumps()).toHaveLength(1)
+    report()
+    await session.action(match)
+    expect(jumps()).toHaveLength(1)
+    expect(session.view().syncIssue).toBeUndefined()
+    expect(wire.sent).toHaveLength(0)
+  })
+
   it('sends only the local outline command for a picker preview', async () => {
     const { session } = setup()
     const send = vi.fn<(value: Output) => void>()
@@ -475,13 +500,17 @@ describe('room-to-player coordination', () => {
     await session.action({ action: 'detach' })
     wire.acknowledge()
     await session.action({ action: 'share', episode, tabId: 7 })
-    session.handle({
-      type: 'frame',
-      source: { tabId: 7, documentId: 'new', frameId: 0 },
-      tab: { tabId: 7, page: next, title: 'Second' },
-      message: { type: 'candidates', to: 'sw', videos: [video] },
-    })
+    const scan = () =>
+      session.handle({
+        type: 'frame',
+        source: { tabId: 7, documentId: 'new', frameId: 0 },
+        tab: { tabId: 7, page: next, title: 'Second' },
+        message: { type: 'candidates', to: 'sw', videos: [video] },
+      })
+    scan()
     vi.advanceTimersByTime(250)
+    scan()
+    expect(wire.sent.at(-1)?.kind).toBe('media')
     expect(session.view().sharing).toBe(true)
     session.handle({ type: 'tab', tabId: 7, event: 'closed' })
     wire.acknowledge()
@@ -503,6 +532,8 @@ describe('room-to-player coordination', () => {
       })
     report(true)
     vi.advanceTimersByTime(250)
+    report(true)
+    expect(wire.sent.at(-1)?.kind).toBe('media')
     expect(session.view().sharing).toBe(true)
     report(false)
     route.mockClear()
@@ -589,13 +620,16 @@ describe('room-to-player coordination', () => {
       duration: 640,
     }
     route.mockClear()
-    session.handle({
-      type: 'frame',
-      source,
-      tab: { tabId: 7, page, title: 'Second video' },
-      message: { type: 'candidates', to: 'sw', videos: [candidate] },
-    })
+    const scan = () =>
+      session.handle({
+        type: 'frame',
+        source,
+        tab: { tabId: 7, page, title: 'Second video' },
+        message: { type: 'candidates', to: 'sw', videos: [candidate] },
+      })
+    scan()
     vi.advanceTimersByTime(250)
+    scan()
     wire.deliver({ kind: 'seek', episode, position: 99 })
     expect(wire.sent).toContainEqual(
       expect.objectContaining({ kind: 'media', position: 3, playing: false }),
@@ -619,6 +653,27 @@ describe('room-to-player coordination', () => {
         message: expect.objectContaining({ type: 'sync', target: 3, playing: false }),
       }),
     )
+  })
+
+  it.each(['slow', 'drifted'] as const)(
+    'a %s player can pause without rewinding another viewer',
+    (syncIssue) => {
+      const { session, episode, report, peer } = setup()
+      peer()
+      vi.advanceTimersByTime(5000)
+      report({ action: 'pause', syncIssue, time: 41, anchorRev: session.room.anchor!.rev })
+      expect(wire.sent.at(-1)).toEqual({ kind: 'pause', episode })
+      wire.acknowledge()
+      expect(session.room.anchor?.playing).toBe(false)
+      expect(session.view().current).toBeCloseTo(45)
+    },
+  )
+
+  it('honors the stopped frame when a struggling viewer is watching alone', () => {
+    const { session, episode, report } = setup()
+    const anchorRev = session.room.anchor!.rev
+    report({ action: 'pause', syncIssue: 'slow', time: 41, anchorRev })
+    expect(wire.sent.at(-1)).toEqual({ kind: 'pause', episode, frame: { anchorRev, position: 41 } })
   })
 
   it('subtracts the local offset from a native pause and restores it on the ordered reply', async () => {

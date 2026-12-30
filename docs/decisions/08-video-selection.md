@@ -4,6 +4,8 @@
 
 ## Playback and discovery
 
+D219 extends D174’s final player check to one-click sharing.
+
 | Decision                                                                                         | Alternatives considered                                                                         | Reason and trade-off                                                                                                                                                                                              |
 | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | D165 · Clear the local player immediately and preserve the shared position                       | Delete the room timeline on tab close, or leave the old title and controls visible until expiry | Reopening the same video can recover the scene and friends can keep watching. When nobody has a player, the saved position is hidden.                                                                             |
@@ -76,6 +78,8 @@ D179–D189 extend D17 and D173. The owner chose an optional guest switch for ex
 | D200 · Explain Tighter sync with an independent info button    | A hover title alone, permanent help text or a separate settings dialog                         | The viewer can read about speed changes with a keyboard or pointer without flipping the switch. Reading the full explanation costs one click.                                             |
 
 ## Keeping a paused frame still
+
+D221 describes when a struggling viewer can stop the room without rewinding friends to an older frame.
 
 | Decision                                                              | Alternatives considered                                                                             | Reason and trade-off                                                                                                                                                                                                                                                                                    |
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

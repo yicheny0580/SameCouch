@@ -27,6 +27,15 @@ const event = {
   generation: 2,
   videoId: 'video',
 }
+it('admits only the two local playback hints and strips raw frame counters', () => {
+  for (const syncIssue of ['slow', 'drifted']) {
+    const input = frameInput(sender, { ...event, syncIssue, droppedVideoFrames: 25 })
+    expect(input).toMatchObject({ type: 'frame', message: { syncIssue } })
+    if (input?.type === 'frame') expect(input.message).not.toHaveProperty('droppedVideoFrames')
+  }
+  expect(frameInput(sender, { ...event, syncIssue: 'other' })).toBeUndefined()
+})
+
 beforeEach(() => {
   vi.stubGlobal('SAMECOUCH_LOCAL', false)
   vi.stubGlobal('chrome', {

@@ -1,7 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { Check, Info, Minus, Pause, Play, Plus, RotateCcw, RotateCw, X } from 'lucide-react'
-import { active, canControl, holds } from '@samecouch/sync-core/room'
-import { hasOtherPlayer } from './source'
+import { active, canControl, hasOtherPlayer, holds } from '@samecouch/sync-core/room'
 import { formatTime, requestHost } from './api'
 import { type Controls, Switch } from './common'
 
@@ -24,7 +23,7 @@ function useMediaClock(s: Controls['session']) {
 
 export function Watch(props: Controls) {
   const s = props.session
-  if (!s.room.anchor || (!s.selected && !s.proposed && !hasOtherPlayer(s))) return null
+  if (!s.room.anchor || (!s.selected && !s.proposed && !hasOtherPlayer(s.room, s.me))) return null
   return <Playback key={s.room.episode} {...props} />
 }
 

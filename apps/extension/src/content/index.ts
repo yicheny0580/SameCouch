@@ -112,7 +112,7 @@ function install(scope: IsolatedWindow): void {
       const video = message.videoId ? catalogue.find(message.videoId)?.video : undefined
       // The browser removes this outline even if the panel disappears without a blur.
       highlight = video?.animate(
-        { outline: ['4px solid #b7a5ff', '4px solid #7658ec'], outlineOffset: ['-5px', '-5px'] },
+        { outline: ['4px solid #98f4ec', '4px solid #008dad'], outlineOffset: ['-5px', '-5px'] },
         { duration: 1200, iterations: 3, direction: 'alternate' },
       )
     }

@@ -56,6 +56,45 @@ afterEach(() => {
 })
 
 describe('player discovery and consent', () => {
+  it('reads the chosen player again after waiting for other frames on an automatic share', () => {
+    const { selection, report, effects } = setup()
+    selection.scan(top.tabId, 'share')
+    report(top, [movie])
+    vi.advanceTimersByTime(200)
+    expect(effects.share).not.toHaveBeenCalled()
+    expect(effects.driver).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(top), {
+      to: 'driver',
+      type: 'scan',
+    })
+    report(top, [{ ...movie, time: 42.2, paused: true }])
+    expect(effects.share).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ time: 42.2, paused: true }),
+    )
+  })
+
+  it('asks before sharing if a second player appears during the final read', () => {
+    const { selection, report, effects } = setup()
+    selection.scan(top.tabId, 'share')
+    report(top, [movie])
+    vi.advanceTimersByTime(200)
+    report(iframe, [{ ...movie, videoId: 'late' }])
+    report(top, [{ ...movie, time: 42.2 }])
+    vi.advanceTimersByTime(3000)
+    expect(selection.picking).toBe(true)
+    expect(effects.share).not.toHaveBeenCalled()
+  })
+
+  it('does not publish a stale snapshot when the player stops responding before the final read', () => {
+    const { selection, report, effects } = setup()
+    selection.scan(top.tabId, 'share')
+    report(top, [movie])
+    vi.advanceTimersByTime(2800)
+    report(top, [movie])
+    vi.advanceTimersByTime(500)
+    expect(selection.picking).toBe(true)
+    expect(effects.share).not.toHaveBeenCalled()
+  })
+
   it('checks the selected document when a page finishes loading at the same media ID', () => {
     const { selection, attach, effects } = setup()
     const current = attach()

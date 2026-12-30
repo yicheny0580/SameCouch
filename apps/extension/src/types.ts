@@ -1,3 +1,5 @@
+import type { SyncIssue } from '@samecouch/sync-core'
+
 /** Wire protocol for an individual media element. No room credentials or URLs from the room. */
 export interface Candidate {
   videoId: string
@@ -24,6 +26,7 @@ export interface Report {
   state: 'ready' | 'buffering' | 'in_ad' | 'blocked' | 'ended' | 'missing'
   action?: 'play' | 'pause' | 'seek' | 'rate'
   detail?: string
+  syncIssue?: SyncIssue
 }
 
 export interface DriverSync {
@@ -48,6 +51,8 @@ export interface DriverSync {
   control: boolean
   seekRev: number
   precise?: boolean
+  /** One explicit jump to the current room time on this player only. */
+  matchTime?: boolean
 }
 export type DriverMessage =
   | DriverSync

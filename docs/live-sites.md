@@ -4,6 +4,22 @@
 
 The live suite asks whether two fresh browsers can play, control and recover a real video. It uses a **local relay**. An [authenticated production check](operations.md#two-profile-playback) tests a different boundary. Test results depend on the site, account, region, media availability and browser.
 
+## Sharing and slow playback on 30 December 2026 (UTC)
+
+Using isolated Chromium profiles on macOS, I started each video **before installing the local preview**. I measured 12 seconds, loaded the extension, shared the running player through Chrome’s side panel and measured another 12 seconds. The room used a disposable relay and simulated membership. I counted media events from the share click, including the time before the second sample.
+
+| Site     | Dropped frames before | Dropped frames while sharing | Seeks or waits on initial share before the fix | After the fix |
+| -------- | --------------------: | ---------------------------: | ---------------------------------------------: | ------------: |
+| Bilibili |              0 of 288 |                     0 of 288 |                              1 seek and 1 wait |             0 |
+| YouTube  |              0 of 288 |                     0 of 288 |                              1 seek and 1 wait |             0 |
+| Kubb     |              0 of 300 |                     0 of 300 |                              1 seek and 1 wait |             0 |
+
+All six timing samples advanced at 1×. [Reading the player again](decisions/09-slow-playback.md#first-share-and-regression-checks) removed the discovery delay from the initial position. The [one-click regression](../e2e/selection.spec.ts) counts seeks even when a player immediately recovers.
+
+In a separate test, only the disposable browser and its test runner ran at reduced scheduling priority. A local clip advanced **4.40 s before**, **4.43 s while attached** and **4.61 s after leaving** in three roughly 20-second windows. The player reported a full buffer throughout. SameCouch showed the local hint and issued no seeks, pauses or rate changes during the attached window.
+
+With the same constraint, YouTube and Bilibili also progressed slowly before installation. Repeated short samples showed about 0.23× before and 0.22× during sharing on YouTube and about 0.22× in both conditions on Bilibili. Neither site recorded a correction seek or speed change. The longer YouTube run lost its media source. Bilibili showed a sign-in prompt and paused and resumed once. The estimates exclude those interrupted windows. These samples test how the player responds under strain. They cannot establish zero overhead or predict performance on a specific device.
+
 ## Native pause on 30 December 2026 (UTC)
 
 In isolated Chromium profiles on macOS, clicking a playing video or pressing Space could leave its player paused **and still move it forward**. The published 0.2.0 build issued a seek 164–173 ms after the pause event in the four cases below. We measured the element's media clock at the first pause and again after the room had responded. Each cell describes one successful trial with a public video. Network latency and the player’s prior drift can change the size of the jump.

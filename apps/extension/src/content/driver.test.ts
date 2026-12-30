@@ -71,6 +71,78 @@ function binding(overrides: Partial<DriverSync> = {}) {
 }
 
 describe('selected player', () => {
+  it('keeps slow playback running, then offers one local jump without asking the room to wait', async () => {
+    const { driver, video, reports, goal } = binding({ playing: true, target: 0, precise: true })
+    await vi.advanceTimersByTimeAsync(0)
+    const seek = vi.spyOn(video, 'currentTime', 'set')
+    const rate = vi.spyOn(video, 'playbackRate', 'set')
+    const advance = (progress: number, ticks: number) => {
+      for (let i = 0; i < ticks; i++) {
+        vi.advanceTimersByTime(250)
+        video.currentTime += progress
+        seek.mockClear()
+        driver.tick()
+        expect(seek).not.toHaveBeenCalled()
+      }
+    }
+    driver.tick()
+    advance(0.075, 20)
+    expect(rate).not.toHaveBeenCalled()
+    expect(reports.at(-1)?.syncIssue).toBe('slow')
+    advance(0.25, 12)
+    expect(reports.at(-1)?.syncIssue).toBe('drifted')
+    expect(reports.slice(1).every((r) => r.state === 'ready' && !r.action)).toBe(true)
+    expect(video.pause).not.toHaveBeenCalled()
+    driver.update({ ...goal, at: Date.now(), target: 8, matchTime: true })
+    expect(seek).toHaveBeenCalledExactlyOnceWith(8)
+    expect(reports.at(-1)?.syncIssue).toBeUndefined()
+    expect(reports.at(-1)?.action).toBeUndefined()
+  })
+
+  it('restores the requested speed when a visible player starts dropping frames', async () => {
+    const { driver, video, goal, reports } = binding({ target: 0 })
+    let dropped = 0
+    const quality = vi.fn(() => ({
+      totalVideoFrames: Math.round(video.currentTime * 24),
+      droppedVideoFrames: dropped,
+    }))
+    Object.defineProperty(video, 'getVideoPlaybackQuality', { value: quality })
+    driver.update({ ...goal, playing: true })
+    await vi.advanceTimersByTimeAsync(0)
+    driver.tick()
+    for (let i = 1; i <= 4; i++) {
+      dropped += 2
+      video.currentTime = i / 4
+      vi.advanceTimersByTime(250)
+      driver.update({ ...goal, playing: true, target: 0.32 })
+      if (i < 4) expect(video.playbackRate).toBeGreaterThan(1)
+    }
+    expect(quality).toHaveBeenCalledTimes(2)
+    expect(video.playbackRate).toBe(1)
+    expect(reports.at(-1)?.syncIssue).toBe('slow')
+    driver.update({ ...goal, playing: true, target: 50, at: Date.now(), seekRev: 2 })
+    expect(video.currentTime).toBe(50)
+    expect(reports.at(-1)?.syncIssue).toBeUndefined()
+  })
+
+  it('ignores discarded background frames while still checking the media clock', async () => {
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    cleanups.push(() => visible.mockRestore())
+    const { driver, video, reports } = binding({ target: 0, playing: true })
+    const quality = vi.fn(() => ({ totalVideoFrames: 40, droppedVideoFrames: 38 }))
+    Object.defineProperty(video, 'getVideoPlaybackQuality', { value: quality })
+    await vi.advanceTimersByTimeAsync(0)
+    driver.tick()
+    for (let i = 0; i < 8; i++) {
+      vi.advanceTimersByTime(250)
+      video.currentTime += i < 4 ? 0.25 : 0.05
+      driver.tick()
+      if (i < 4) expect(reports.at(-1)?.syncIssue).toBeUndefined()
+    }
+    expect(quality).not.toHaveBeenCalled()
+    expect(reports.at(-1)?.syncIssue).toBe('slow')
+  })
+
   it('retains an 80 ms correction until a manual hold ends, then issues it once', () => {
     const { driver, goal, video } = binding()
     const seek = vi.spyOn(video, 'currentTime', 'set')

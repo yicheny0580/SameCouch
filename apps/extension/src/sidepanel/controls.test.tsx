@@ -104,6 +104,29 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 describe('panel controls', () => {
+  it('shows a quiet slow-player hint and offers a local catch-up only when ready', async () => {
+    const s = sample()
+    s.selected = { ...attachedPlayer(), tabId: 10 }
+    s.syncIssue = 'slow'
+    const view = render(<Attachment session={s} run={run} />)
+    expect((await screen.findByRole('status')).textContent).toContain('Playback is slow')
+    expect(screen.queryByRole('button', { name: 'Match room time' })).toBeNull()
+    view.rerender(<Attachment session={{ ...s, syncIssue: 'drifted' }} run={run} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Match room time' }))
+    expect(run).toHaveBeenCalledExactlyOnceWith({
+      action: 'match-time',
+      generation: 4,
+      episode: s.room.episode,
+    })
+    view.rerender(
+      <Attachment session={{ ...s, selected: attachedPlayer(), syncIssue: 'drifted' }} run={run} />,
+    )
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Match room time' })).toHaveLength(1)
+    view.rerender(<Attachment session={{ ...s, syncIssue: undefined }} run={run} />)
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
   it('collapses an automatic choice without switching tabs, losing the picker or choosing a video', async () => {
     const s = sample()
     s.picking = true

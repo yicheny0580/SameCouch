@@ -2,12 +2,12 @@
   box-sizing: border-box;
 }
 :root {
-  --ink: #1f2229;
+  --ink: #172e39;
   --bg: white;
-  --muted: #626670;
-  --accent: #5a42c3;
+  --muted: #556c78;
+  --accent: #007995;
   --on: white;
-  --line: #e5e6ea;
+  --line: #dce9ee;
 }
 body {
   margin: 0;
@@ -111,12 +111,12 @@ a {
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1c1d20;
-    --ink: #efeff1;
-    --muted: #acafb8;
-    --accent: #ad9bfa;
-    --on: #231b3a;
-    --line: #35363e;
+    --bg: #111f28;
+    --ink: #e8f5fa;
+    --muted: #a6c0cc;
+    --accent: #68d8ec;
+    --on: #062b38;
+    --line: #293f4c;
     color-scheme: dark;
   }
 }

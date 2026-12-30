@@ -262,6 +262,7 @@ class Viewer implements MediaDriver<Goal> {
       actualRate: this.rate,
       rate: goal.rate,
       playing: goal.playing,
+      running: this.playing && nowMs >= this.bufferingUntil,
       target,
       seekRev: goal.seekRev,
     })

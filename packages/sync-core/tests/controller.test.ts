@@ -15,6 +15,7 @@ const sample: Observation = {
   rate: 1,
   actualRate: 1,
   playing: true,
+  running: true,
   seekRev: 1,
 }
 
@@ -94,7 +95,7 @@ describe('local timeline', () => {
     const drive = new DriftController()
     drive.correct(sample)
     const results = Array.from({ length: 50 }, (_, i) =>
-      drive.correct({ ...sample, time: 9, nowMs: i * 250 }),
+      drive.correct({ ...sample, time: 9 + i / 4, target: 10 + i / 4, nowMs: i * 250 }),
     )
     expect(results.filter((result) => result.seekTo !== undefined)).toHaveLength(2)
     expect(results.at(-1)?.needsAlignment).toBe(true)

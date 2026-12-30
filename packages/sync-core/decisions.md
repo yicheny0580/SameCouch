@@ -60,6 +60,8 @@ The room reducer owns ordering, consent and group waits. The isolated frame scri
 
 **P38 · Compare on the movie timeline and translate only applied seeks.** Moving every projection into stream time can rewind the player by a whole ad if a peer stopped just before the break. At the boundary, prefer the far edge of a completed interval. For the first second after return, allow up to half a second of earlier arrival to avoid a spurious rewind. A new explicit seek overrides that guard. The room's advertised length can initially include ads that have yet to play.
 
+**P39 · Check delivery separately from drift.** A jump in the room clock requires normal alignment on a healthy player. A slow local clock or visible frame loss calls for relief even if the element reports buffered data. Measure on existing ticks, inject optional counters and wait for three healthy samples. A single timer delay cannot clear the guard. The cost is time apart while the affected player recovers. D210–D216 cover the recovery choice and tests.
+
 ## Reproducing the playback measurements
 
 Run these commands at the workspace root. The first prints timings for the fast replay. The second samples all 28,800 ticks in each two-hour scenario.

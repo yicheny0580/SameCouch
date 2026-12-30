@@ -1,16 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, MonitorPlay, Unplug } from 'lucide-react'
-import { active, canControl } from '@samecouch/sync-core/room'
-import { keyFor, type SessionView } from '../shared'
+import { canControl, hasOtherPlayer } from '@samecouch/sync-core/room'
+import { keyFor } from '../shared'
 import { currentTab, requestHost, type VideoTab } from './api'
 import { Switch, type Controls } from './common'
 import { localHint, Picker, roomHint } from './picker'
-
-export function hasOtherPlayer(s: SessionView) {
-  return Object.entries(s.room.members).some(
-    ([id, m]) => id !== s.me && active(m.state) && m.state !== 'missing',
-  )
-}
 
 function useActiveTab() {
   const [activeTab, set] = useState<VideoTab>()
@@ -51,7 +45,7 @@ export function Attachment({ session: s, run }: Controls) {
   const selected = s.selected
   const { anchor, episode } = s.room
   const allowed = canControl(s.room, s.host)
-  const others = hasOtherPlayer(s)
+  const others = hasOtherPlayer(s.room, s.me)
   const share = allowed && (!anchor || (s.host && !others))
   const picker = (manual || s.picking) && !s.sharing
   const canPlay = s.connection === 'online'
@@ -319,11 +313,31 @@ export function Attachment({ session: s, run }: Controls) {
           </button>
         </div>
       )}
-      {(warning || s.detail || (s.notice && !s.proposed && !s.opening)) && (
+      {warning || s.detail || (s.notice && !s.proposed && !s.opening) ? (
         <p className="notice" role="status">
           {warning || s.detail || s.notice}
         </p>
-      )}
+      ) : selected && s.syncIssue && canPlay && !picker && !different ? (
+        <div role="status" className="hint flex flex-wrap items-center justify-between gap-1">
+          {s.syncIssue === 'slow' ? (
+            'Playback is slow. You may fall behind.'
+          ) : (
+            <>
+              Your video is out of sync.
+              <button
+                className="link"
+                title={localHint}
+                aria-description={localHint}
+                onClick={() =>
+                  run({ action: 'match-time', generation: selected.generation, episode })
+                }
+              >
+                Match room time
+              </button>
+            </>
+          )}
+        </div>
+      ) : null}
     </section>
   )
 }

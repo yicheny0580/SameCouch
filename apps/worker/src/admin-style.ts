@@ -1,14 +1,14 @@
 export const adminStyles = `
 :root {
-  --ink: #1f2229;
-  --muted: #606570;
+  --ink: #172e39;
+  --muted: #556c78;
   --paper: #fff;
-  --subtle: #f6f7f9;
-  --line: #e5e6ea;
-  --edge: #8b8e98;
-  --accent: #5a42c3;
+  --subtle: #eef7f9;
+  --line: #dce9ee;
+  --edge: #7b909b;
+  --accent: #007995;
   --on: #fff;
-  --ok: #13765a;
+  --ok: #137354;
   --warning: #935218;
   --danger: #a62937;
   font: 400 14px/1.45 system-ui, sans-serif;
@@ -18,15 +18,15 @@ export const adminStyles = `
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --ink: #efeff1;
-    --muted: #acafb8;
-    --paper: #1c1d20;
-    --subtle: #25262b;
-    --line: #383941;
-    --edge: #72757e;
-    --accent: #baadff;
-    --on: #231b3a;
-    --ok: #6edab7;
+    --ink: #e8f5fa;
+    --muted: #a6c0cc;
+    --paper: #111f28;
+    --subtle: #1b323e;
+    --line: #293f4c;
+    --edge: #6c8793;
+    --accent: #68d8ec;
+    --on: #062b38;
+    --ok: #6edfb2;
     --warning: #ffbe84;
     --danger: #ff929c;
   }

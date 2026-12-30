@@ -5,6 +5,7 @@ import {
   active,
   canControl,
   EMPTY_ROOM_MS,
+  hasOtherPlayer,
   holds,
   LOST_PLAYER_GRACE_MS,
   MAX_MISSING_MS,
@@ -59,6 +60,7 @@ export class Session {
   private offlineEmptySince?: number
   private localTime?: number
   private detail?: string
+  private syncIssue?: Report['syncIssue']
   private offer?: CodeOffer
   private offering = false
   private fingerprint?: string
@@ -365,6 +367,7 @@ export class Session {
     this.pendingState = undefined
     this.requested = undefined
     this.detail = undefined
+    this.syncIssue = undefined
     this.localTime = player.time
     this.lastReport = Date.now()
     if (!this.room.anchor) this.publish(player)
@@ -493,7 +496,7 @@ export class Session {
     this.effects.changed()
   }
 
-  private sync() {
+  private sync(matchTime = false) {
     const { anchor, episode, seekRev } = this.room
     const source = this.selection.current
     if (!source || !anchor || !this.transport.ready) return
@@ -521,6 +524,7 @@ export class Session {
         anchorRev: anchor.rev,
         control: this.allowed && !this.self?.next,
         precise: this.precise,
+        matchTime,
       },
     })
   }
@@ -568,8 +572,10 @@ export class Session {
       this.align(r.time)
       return
     }
-    if (this.detail !== r.detail) {
+    const syncIssue = r.state === 'ready' && !this.manualAd ? r.syncIssue : undefined
+    if (this.detail !== r.detail || this.syncIssue !== syncIssue) {
       this.detail = r.detail
+      this.syncIssue = syncIssue
       this.effects.changed()
     }
     if (r.state === 'buffering') {
@@ -587,11 +593,13 @@ export class Session {
       if (r.action === 'seek') this.transport.dispatch({ kind: 'seek', episode, position })
       else if (r.action === 'pause') {
         if (r.anchorRev === undefined) return
-        this.transport.dispatch({
-          kind: 'pause',
-          episode,
-          frame: { anchorRev: r.anchorRev, position },
-        })
+        // A lagging copy can still pause the room. Its older frame must
+        // not rewind another viewer. Keep the exact frame when watching alone.
+        const frame =
+          syncIssue && hasOtherPlayer(room, this.transport.me)
+            ? undefined
+            : { anchorRev: r.anchorRev, position }
+        this.transport.dispatch({ kind: 'pause', episode, frame })
       } else if (r.action === 'rate')
         this.transport.dispatch({ kind: 'rate', episode, rate: r.rate })
       else this.transport.dispatch({ kind: r.action, episode })
@@ -859,6 +867,18 @@ export class Session {
       case 'seek':
         dispatch({ kind: 'seek', episode, position: Math.max(0, intent.value) })
         break
+      case 'match-time':
+        if (
+          intent.episode === episode &&
+          s.current?.generation === intent.generation &&
+          this.syncIssue === 'drifted' &&
+          !this.manualAd &&
+          !this.detectedAd &&
+          !this.aligning &&
+          !this.self?.next
+        )
+          this.sync(true)
+        return
       case 'set-offset':
         if (
           intent.episode !== episode ||
@@ -1004,6 +1024,8 @@ export class Session {
       waiting: !!holds(room).length,
       chat: t.chat,
       detail: s.current ? this.detail : undefined,
+      syncIssue:
+        s.current && t.ready && !this.manualAd && !this.self?.next ? this.syncIssue : undefined,
     }
   }
   save(): Resume {

@@ -6,16 +6,16 @@
     400 13px/1.45 system-ui,
     -apple-system,
     sans-serif;
-  --ink: #1f2229;
-  --muted: #646873;
+  --ink: #172e39;
+  --muted: #556c78;
   --paper: #fff;
-  --line: #e5e6ea;
-  --edge: #cdd0d7;
-  --accent: #5a42c3;
-  --hover: #4632a2;
-  --subtle: #f3f4f6;
+  --line: #dce9ee;
+  --edge: #bfd3db;
+  --accent: #007995;
+  --hover: #005f79;
+  --subtle: #eef7f9;
   --on: #fff;
-  --ok: #13765a;
+  --ok: #137354;
   --warm: #fff5e4;
   --warning: #7a4510;
   --danger: #a62937;
@@ -407,7 +407,7 @@ header {
   width: 28px;
   height: 16px;
   border-radius: 12px;
-  background: #979ba5;
+  background: #7b909b;
   display: flex;
   align-items: center;
   padding: 2px;
@@ -543,16 +543,16 @@ footer .leave:hover {
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #1c1d20;
-    --ink: #efeff1;
-    --muted: #acafb8;
-    --accent: #ad9bfa;
-    --hover: #c2b4fd;
-    --subtle: #2a2b31;
-    --on: #231b3a;
-    --edge: #484a52;
-    --line: #35363e;
-    --ok: #73d8b3;
+    --paper: #111f28;
+    --ink: #e8f5fa;
+    --muted: #a6c0cc;
+    --accent: #68d8ec;
+    --hover: #a2edf9;
+    --subtle: #1b323e;
+    --on: #062b38;
+    --edge: #415e6c;
+    --line: #293f4c;
+    --ok: #6edfb2;
     --warm: #3e3023;
     --warning: #ffdbac;
     --danger: #ff9ba8;

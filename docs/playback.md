@@ -18,6 +18,8 @@ roomSeconds = anchorMediaTime + elapsed × rate
 localSeconds = max(0, roomSeconds + localOffsetSeconds)
 ```
 
+When a viewer shares a video, wait 200 ms for other frames to report. Take one more reading from the chosen player before sending its position, speed and playing state. Using the initial position of a running video can cause an immediate rewind because the discovery delay exceeds the usual drift tolerance. If that choice becomes ambiguous, reopen the picker.
+
 The driver keeps the signed target until playback reaches the start of a shorter copy. Where the decoder snaps short of the last keyframe, the player can run through the final 2.5 seconds and signal its own end. The first shared duration is useful for the panel's timeline. A player with longer credits keeps running after that reference duration. Each physical player bounds its own seeks.
 
 | Condition                                                                                   | Action                                                                                                        |
@@ -31,13 +33,23 @@ When preparing a paused video at the start, request the first frame once even if
 
 **Tighter sync** uses a 60 ms entry threshold. A per-player tolerance is different from a bound on the distance between two viewers. See the [measured differences](../packages/sync-core/decisions.md#reproducing-the-playback-measurements). Hardware render paths, network asymmetry and audio output add variability.
 
+## Slow playback
+
+The [pace check](../packages/sync-core/src/pace.ts) runs before ordinary drift correction on the selected player. It measures **content seconds advanced** against elapsed monotonic time at the room’s requested rate. A player running at 0.5× should advance half a second each second. Pauses, buffering and seeks interrupt sampling. Hidden players still have a clock but their discarded frames are unreliable.
+
+After 200 ms, weak progress can suppress a correction. An imposed speed below 75% of the requested rate can suppress it sooner. A full window of at least one second below 75%, or at least 20% dropped frames out of 12 or more visible frames, suspends automatic seeks and nudges. The driver can undo its own nudge once. It does not keep overriding the site’s lower speed. An explicit speed change, seek or offset still works.
+
+Only a meaningful timing gap merits a local hint. The hint does not change presence, start a wait or travel to other viewers. Three good windows restore ordinary correction for small gaps. Above 2.5 seconds, or during a room pause that would move a struggling player outside its tolerance, the local **Match room time** button offers a single jump. It checks the selected player generation and episode again. A new selection starts fresh. A player that actually stalls still goes through ordinary buffering.
+
 ## Native play and pause
 
 A click can change the player’s `paused` value before Chromium delivers the corresponding media event. If the player matched the room before the gesture, the [driver](../apps/extension/src/content/driver.ts) gives the event up to 160 ms to arrive before correcting that change. A new room playback command takes effect immediately. A click alone cannot move the room.
 
 Once the trusted event arrives, a standalone Play or Pause waits 50 ms for cancellation. A held slider keeps control until release. Seeks, speed changes and combined actions get 160 ms to settle. See [D190–D192](decisions/08-video-selection.md#native-play-and-pause) and [D201–D204](decisions/08-video-selection.md#keeping-a-paused-frame-still).
 
-A native pause sends the stopped position with the revision of the clock that was playing. The driver removes known stitched ads and the session subtracts the viewer’s offset. If a ready viewer stops at 121.015 s and the relay receives the action when the clock would read 121.460 s, everyone freezes the room at 121.015 s. The original player already matches the target. Other players retain their normal correction thresholds.
+If a viewer with a local sync warning presses Pause on the video while a friend has a player, send the same pause as the panel. This stops the room and preserves the lagging viewer’s frame without replaying missed seconds for everyone else. No health information is added to the room message.
+
+Otherwise a native pause sends the stopped position with the revision of the clock that was playing. The driver removes known stitched ads and the session subtracts the viewer’s offset. If a ready viewer stops at 121.015 s and the relay receives the action when the clock would read 121.460 s, everyone freezes the room at 121.015 s. The original player already matches the target. Other players retain their normal correction thresholds.
 
 The [room reducer](../packages/sync-core/src/room.ts) uses this position only for that running clock. After a newer seek, speed change or hold, a valid pause still stops playback on the newer timeline. An old episode or a locked guest cannot control it. A pause from the panel has no stopped frame, so the room computes its position at ordered receipt.
 

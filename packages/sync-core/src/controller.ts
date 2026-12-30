@@ -1,3 +1,7 @@
+import { PlaybackPace, type FrameCounts, type SyncIssue } from './pace'
+
+export type { SyncIssue } from './pace'
+
 /** Seconds on the viewer's local cut, projected from a room snapshot. */
 export interface Timeline {
   target: number
@@ -20,6 +24,8 @@ export interface Observation {
   rate: number
   actualRate: number
   playing: boolean
+  /** The local player is running with decoded data, independent of room intent. */
+  running: boolean
   precise?: boolean
   /** One intentional adjustment to the viewer's local copy. */
   fineAdjustment?: boolean
@@ -30,6 +36,7 @@ export interface Observation {
 export interface Correction {
   seekTo?: number
   rate: number
+  syncIssue?: SyncIssue
   /** A player that cannot seek or change rate needs a local user action. */
   needsAlignment?: boolean
 }
@@ -39,19 +46,31 @@ const rateCheckMs = 1500
 
 /** One controller per selected element / episode. No global time or browser dependencies. */
 export class DriftController {
+  private readonly pace: PlaybackPace
   private revision: number | undefined
   private attempts = 0
   private lastAttempt = -Infinity
+  private roomRate?: number
   private lastRate: number | undefined
   private rateSince = 0
   private rateRejected = false
   private nudging = false
   private wasPlaying = false
 
+  constructor(readFrames?: () => FrameCounts | undefined) {
+    this.pace = new PlaybackPace(readFrames)
+  }
+
+  interrupt(): void {
+    this.pace.interrupt()
+  }
+
   reset(): void {
+    this.pace.reset()
     this.revision = undefined
     this.attempts = 0
     this.lastAttempt = -Infinity
+    this.roomRate = undefined
     this.lastRate = undefined
     this.rateRejected = false
     this.nudging = false
@@ -81,6 +100,24 @@ export class DriftController {
     // landing slightly off target afterwards gets the normal tolerance.
     const exact = changed && (sample.fineAdjustment || (!playing && target === 0))
     const threshold = exact ? 0.001 : this.nudging ? tolerance / 3 : tolerance
+    const largeGap = distance > 2.5
+    const newSpeed = rate !== this.roomRate
+    this.roomRate = rate
+    const wouldJump = largeGap || (!playing && distance >= tolerance)
+    const pressure = this.pace.observe(sample, wouldJump)
+    if (pressure && !changed) {
+      // Undo our own nudge once. If the site is limiting its speed, leave
+      // that limit alone until a viewer actually asks for another speed.
+      const nudged =
+        this.lastRate !== undefined && Math.abs(sample.actualRate - this.lastRate) < 0.001
+      const speed = newSpeed || nudged ? rate : sample.actualRate
+      this.lastRate = undefined
+      this.nudging = false
+      this.rateRejected = false
+      return pressure === 'pending' || distance < tolerance
+        ? { rate: speed }
+        : { rate: speed, syncIssue: pressure }
+    }
     if (distance < threshold) {
       this.attempts = 0
       this.lastRate = undefined
@@ -97,9 +134,10 @@ export class DriftController {
     // A seek is a transaction, not a repeating timer. A second try can use
     // the portion just downloaded. Permanently snapped targets then fall back
     // to playing towards the target or a local alignment prompt while paused.
-    const needsJump = changed || distance > 2.5 || !playing || this.rateRejected
+    const needsJump = changed || largeGap || !playing || this.rateRejected
     if (needsJump && nowMs - this.lastAttempt >= cooldownMs && this.attempts < 2) {
       this.lastAttempt = nowMs
+      this.pace.interrupt()
       this.attempts++
       this.lastRate = undefined
       this.nudging = false

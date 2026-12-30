@@ -10,12 +10,12 @@ function page(title: string, content: string, nonce?: string) {
       title +
       `</title>
     <style>
-      body{color-scheme:light dark;font:16px/1.5 system-ui;max-width:30rem;margin:13vh auto;padding:1.5rem}
+      body{color-scheme:light dark;color:#172e39;background:#fff;font:16px/1.5 system-ui;max-width:30rem;margin:13vh auto;padding:1.5rem}
       h1{font-size:1.35rem;line-height:1.25}a{color:inherit;text-underline-offset:3px}
       nav{display:flex;flex-wrap:wrap;align-items:center;gap:1.25rem;margin-block:1.5rem}
-      button{background:#573bc4;color:#fff;border:0;border-radius:.45rem;padding:.6rem 1rem;cursor:pointer;font:inherit}
+      button{background:#007995;color:#fff;border:0;border-radius:.45rem;padding:.6rem 1rem;cursor:pointer;font:inherit}
       button:disabled{opacity:.6}form button{padding:0;color:inherit;background:transparent;text-decoration:underline;text-underline-offset:3px}
-      @media(prefers-color-scheme:dark){body{background:#191920;color:#f4f4fe}}
+      @media(prefers-color-scheme:dark){body{background:#111f28;color:#e8f5fa}button{background:#68d8ec;color:#062b38}}
     </style></head><body><main><h1>` +
       title +
       '</h1>' +

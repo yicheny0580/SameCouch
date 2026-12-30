@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Plus, X } from 'lucide-react'
+import { hasOtherPlayer } from '@samecouch/sync-core/room'
 import './style.css'
 import type { PanelState } from '../shared'
 import { Brand, type Run } from './common'
@@ -9,7 +10,7 @@ import { Welcome } from './welcome'
 import { Access } from './access'
 import { Chat, Invite, People } from './social'
 import { Alignment, Settings, Watch } from './watch'
-import { Attachment, hasOtherPlayer } from './source'
+import { Attachment } from './source'
 
 function App() {
   const [snapshot, update] = useState<PanelState>({ to: 'panel', sessions: [], busy: false })
@@ -85,7 +86,9 @@ function App() {
               {snapshot.sessions.map((s, i) => (
                 <option key={s.id} value={s.id}>
                   {i + 1} ·{' '}
-                  {s.selected?.label || (hasOtherPlayer(s) && s.room.anchor?.title) || s.name}
+                  {s.selected?.label ||
+                    (hasOtherPlayer(s.room, s.me) && s.room.anchor?.title) ||
+                    s.name}
                 </option>
               ))}
             </select>

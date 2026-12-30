@@ -1,6 +1,6 @@
 import type { Credentials } from '@samecouch/protocol'
 import type { Media, Room, Presence } from '@samecouch/protocol/messages'
-import type { Candidate, DriverMessage, FrameMessage } from './types'
+import type { Candidate, DriverMessage, FrameMessage, Report } from './types'
 
 export interface FrameAddress {
   tabId: number
@@ -76,6 +76,7 @@ export type Intent =
     }
   | { action: 'rate' | 'seek' | 'offset'; value: number }
   | { action: 'set-offset'; value: number; generation: number; episode: number }
+  | { action: 'match-time'; generation: number; episode: number }
   | { action: 'skip'; value: -10 | 10 }
   | { action: 'couch' | 'lock' | 'follow' | 'follow-host' | 'precise'; on: boolean }
   | { action: 'chat' | 'reaction' | 'name'; value: string }
@@ -139,6 +140,7 @@ export interface SessionView {
   follow: boolean
   followHost: boolean
   precise: boolean
+  syncIssue?: Report['syncIssue']
   reopenHost?: string
   proposed?: Media
   alternative?: Media

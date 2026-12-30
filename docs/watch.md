@@ -82,6 +82,14 @@ Use two profiles or two computers. Start with the default settings. **Host-only 
 | Follow a series         | Each viewer can enable **Follow this series** to share the next title and link. A recognized next episode waits for everyone to finish or agree. Confirm ambiguous matches. **Player settings → Allow site access on…** grants browser access to that site separately. |
 | End your participation  | **Leave room** clears this room from your profile. Closing a tab or the panel keeps you in the room. [Sign out](access.md#sign-in) ends your account session in this profile.                                                                                          |
 
+### When your video falls behind
+
+**Playback is slow** means your video is still running but struggling to keep up. SameCouch stops speeding it up or jumping ahead to catch up. You can keep watching. Your friends keep playing too. If the site offers a lower quality setting, it may help.
+
+If you pause while behind, your friends stop too, provided you have playback control. They keep their place. You may see different frames.
+
+When playback settles, a small gap closes gradually. If catching up would mean jumping, choose **Match room time** to move only your video to the room’s current position. You may miss a scene. If you prefer to finish it first, leave the button alone. A complete stall still follows the room’s **Couch mode** setting.
+
 ### Tighter sync
 
 Leave **Player settings → Tighter sync** off for steadier playback. Turn it on if you notice a small timing gap between players. Your player will speed up or slow down more often. This affects only you. The info button explains the setting without changing it. Press Escape to close the explanation.

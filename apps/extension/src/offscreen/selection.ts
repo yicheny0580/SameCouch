@@ -329,8 +329,11 @@ export class Selection {
       this.reading = undefined
       clearTimeout(this.timeout)
       const fresh = players.find((p) => keyFor(p) === key)
-      if (fresh) this.choose(fresh, true)
-      else this.effects.notice('That video has changed. Choose another.')
+      if (fresh) this.offer(fresh)
+      else {
+        this.mode = 'pick'
+        this.effects.notice('That video has changed. Choose another.')
+      }
     }
     if (
       this.pending?.documentId === documentId &&
@@ -410,20 +413,7 @@ export class Selection {
       this.effects.notice('That video has changed. Scan again.')
       return
     }
-    if (!share || (this.current && player.usable === false)) {
-      this.bind(player)
-      return
-    }
-    // A playing candidate can be minutes beyond the snapshot used to render a row.
-    this.highlight()
-    this.reading = player
-    clearTimeout(this.timeout)
-    this.timeout = setTimeout(() => {
-      this.reading = undefined
-      this.effects.notice('The video stopped responding. Choose another.')
-      this.effects.changed()
-    }, 2500)
-    this.effects.driver(player, { to: 'driver', type: 'scan' })
+    this.choose(player, share)
   }
 
   private choose(player: Player, share: boolean) {
@@ -431,9 +421,39 @@ export class Selection {
       this.bind(player)
       return
     }
+    // Even the 200 ms frame discovery window exceeds the ordinary drift
+    // threshold. Read the chosen document again before publishing its clock.
+    this.highlight()
+    this.reading = player
+    clearTimeout(this.timeout)
+    this.timeout = setTimeout(() => {
+      this.reading = undefined
+      this.mode = 'pick'
+      this.effects.notice('The video stopped responding. Choose another.')
+      this.effects.changed()
+    }, 2500)
+    this.effects.driver(player, { to: 'driver', type: 'scan' })
+  }
+
+  private offer(player: Player) {
+    // A late frame can make an automatic choice ambiguous. An explicit
+    // selection still names the exact player its viewer chose.
+    if (
+      this.mode === 'share' &&
+      (player.score < 0 ||
+        this.candidates.some(
+          (other) => other !== player && other.score >= 0 && ambiguous(player, other),
+        ))
+    ) {
+      this.mode = 'pick'
+      return
+    }
+    if (this.current && player.usable === false) {
+      this.bind(player)
+      return
+    }
     // Keep the old binding until the ordered room event accepts this choice.
     // The new player must never see a seek from the preceding episode.
-    this.highlight()
     this.offerKey = keyFor(player)
     this.effects.share(player)
   }

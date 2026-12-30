@@ -52,6 +52,7 @@ const frameSchema = z.discriminatedUnion('type', [
       time: seconds,
       rate: z.number(),
       detail: z.string().max(200).optional(),
+      syncIssue: z.enum(['slow', 'drifted']).optional(),
       state: z.enum(['ready', 'buffering', 'in_ad', 'blocked', 'ended', 'missing']),
       action: z.enum(['play', 'pause', 'seek', 'rate']).optional(),
     })
