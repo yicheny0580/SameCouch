@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1
+
+### Fixes
+
+- Keep keyboard focus when switching tabs in Choose video ([18755729](https://github.com/yicheny0580/SameCouch/commit/187557297bc95a6914dcbf173545fd0787532de5))
+- Keep paused frames still and clarify video choices ([13e4ef31](https://github.com/yicheny0580/SameCouch/commit/13e4ef3127e741d5fb31e4d0673c12f7e0d585d5))
+- Ease off during slow playback and refresh the panel colors ([16005f9e](https://github.com/yicheny0580/SameCouch/commit/16005f9eef39187c0cc69ff786faa1ca1788af58))
+- Keep the first video choice through a page reload ([d5f2ac57](https://github.com/yicheny0580/SameCouch/commit/d5f2ac5769ac58566fd50eef30637ab3a97c7b12))
+
 ## 0.2.0
 
 ### Features
