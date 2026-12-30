@@ -56,6 +56,162 @@ afterEach(() => {
 })
 
 describe('player discovery and consent', () => {
+  it.each(['share', 'attach'] as const)(
+    'keeps one %s request through a document change during discovery',
+    (mode) => {
+      const { selection, report, effects } = setup()
+      const fresh = { ...top, documentId: 'new-locale' }
+      selection.scan(top.tabId, mode)
+      report(top, [movie])
+      vi.advanceTimersByTime(40)
+      selection.page(top.tabId, 'visible', episode + '?lang=en')
+      expect(effects.driver).toHaveBeenLastCalledWith(top, { to: 'driver', type: 'observe' })
+      expect(effects.inject).toHaveBeenCalledTimes(1)
+      selection.unreachable(top.tabId, top.documentId)
+      expect(effects.inject).toHaveBeenCalledTimes(2)
+      report(top, [movie])
+      vi.advanceTimersByTime(250)
+      expect(effects.share).not.toHaveBeenCalled()
+      expect(effects.attached).not.toHaveBeenCalled()
+      report(fresh, [{ ...movie, time: 12 }])
+      selection.unreachable(top.tabId, top.documentId)
+      vi.advanceTimersByTime(250)
+      report(fresh, [{ ...movie, time: 12.25 }])
+      expect(effects.inject).toHaveBeenCalledTimes(2)
+      if (mode === 'share') {
+        expect(effects.share).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ ...fresh, time: 12.25 }),
+        )
+        selection.page(top.tabId, 'visible', episode)
+        selection.unreachable(top.tabId, fresh.documentId)
+        expect(effects.inject).toHaveBeenCalledTimes(2)
+      } else {
+        expect(selection.current).toMatchObject(fresh)
+        expect(effects.attached).toHaveBeenCalledTimes(1)
+      }
+    },
+  )
+
+  it('discards an outstanding clock read on reload without extending the minute to search', () => {
+    const { selection, report, effects } = setup()
+    selection.scan(top.tabId, 'share')
+    vi.advanceTimersByTime(59_000)
+    report(top, [movie])
+    vi.advanceTimersByTime(210)
+    expect(selection.sharing).toBe(true)
+    selection.page(top.tabId, 'reloading')
+    report(top, [movie])
+    expect(selection.sharing).toBe(false)
+    expect(effects.share).not.toHaveBeenCalled()
+    selection.page(top.tabId, 'visible', episode + '?lang=en')
+    expect(effects.inject).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(800)
+    expect(selection.scanTab).toBeUndefined()
+  })
+
+  it.each(['closed', 'discarded', 'different page', 'cancel'] as const)(
+    'forgets an unfinished share after %s even if an earlier page reappears',
+    (reason) => {
+      const { selection, report, effects } = setup()
+      selection.scan(top.tabId, 'share')
+      report(top, [movie])
+      selection.page(top.tabId, 'reloading')
+      if (reason === 'different page') selection.page(top.tabId, 'visible', nextEpisode)
+      else if (reason === 'cancel') selection.cancelScan()
+      else selection.page(top.tabId, reason)
+      selection.page(top.tabId, 'visible', episode)
+      selection.unreachable(top.tabId, top.documentId)
+      report({ ...top, documentId: 'other' }, [movie])
+      vi.advanceTimersByTime(500)
+      expect(effects.inject).toHaveBeenCalledTimes(1)
+      expect(selection.scanTab).toBeUndefined()
+      expect(effects.share).not.toHaveBeenCalled()
+      expect(effects.attached).not.toHaveBeenCalled()
+    },
+  )
+
+  it('retries an interrupted first injection only on another grant or load for that page', () => {
+    const { selection, effects, report } = setup()
+    selection.scan(top.tabId, 'attach', 'web:' + episode)
+    selection.permissions(top.tabId, [], 'Check access')
+    expect(effects.notice).toHaveBeenLastCalledWith('Check access')
+    vi.advanceTimersByTime(3000)
+    selection.page(duplicate.tabId, 'visible', episode)
+    expect(effects.inject).toHaveBeenCalledTimes(1)
+    selection.page(top.tabId, 'visible', episode + '?lang=en')
+    expect(effects.inject).toHaveBeenCalledTimes(2)
+    report(top, [movie])
+    vi.advanceTimersByTime(250)
+    expect(selection.current).toMatchObject(top)
+  })
+
+  it('stops after one retry on a known page and never retries an unknown page', () => {
+    const { selection, effects } = setup()
+    selection.scan(top.tabId, 'share', 'web:' + episode)
+    for (let i = 0; i < 3; i++) {
+      selection.permissions(top.tabId, [], 'Check access')
+      selection.page(top.tabId, 'visible', episode)
+    }
+    expect(effects.inject).toHaveBeenCalledTimes(2)
+    expect(selection.scanTab).toBeUndefined()
+    selection.scan(top.tabId, 'share')
+    selection.permissions(top.tabId, [], 'Check access')
+    selection.page(top.tabId, 'visible', episode)
+    expect(effects.inject).toHaveBeenCalledTimes(3)
+    expect(selection.scanTab).toBeUndefined()
+  })
+
+  it('keeps a manual choice manual when the tab changes during the final read', () => {
+    const { selection, report, effects } = setup()
+    selection.scan(top.tabId, 'pick')
+    report(top, [movie])
+    selection.pick(keyFor(selection.candidates[0]!), true)
+    selection.unreachable(top.tabId, top.documentId)
+    report({ ...top, documentId: 'replacement' }, [movie])
+    vi.advanceTimersByTime(300)
+    expect(selection.picking).toBe(true)
+    expect(effects.share).not.toHaveBeenCalled()
+    expect(effects.attached).not.toHaveBeenCalled()
+  })
+
+  it('asks again when a page comes back with a different embedded video', () => {
+    const { selection, report, effects } = setup()
+    selection.scan(top.tabId, 'share')
+    report(top, [])
+    report(iframe, [{ ...movie, mediaId: 'yt:abcdefghijk' }])
+    vi.advanceTimersByTime(200)
+    selection.unreachable(top.tabId, top.documentId)
+    const replacement = { ...top, documentId: 'new-page' }
+    report(replacement, [{ ...movie, mediaId: 'yt:lmnopqrstuv' }])
+    vi.advanceTimersByTime(250)
+    report(replacement, [{ ...movie, mediaId: 'yt:lmnopqrstuv' }])
+    expect(selection.picking).toBe(true)
+    expect(effects.share).not.toHaveBeenCalled()
+    expect(effects.attached).not.toHaveBeenCalled()
+  })
+
+  it('keeps an unresolved choice even when only one video returns after a reload', () => {
+    const { selection, report, effects } = setup()
+    selection.scan(top.tabId, 'attach')
+    report(top, [movie, { ...movie, videoId: 'second' }])
+    selection.page(top.tabId, 'reloading')
+    selection.page(top.tabId, 'visible', episode)
+    report({ ...top, documentId: 'replacement' }, [movie])
+    vi.advanceTimersByTime(300)
+    expect(selection.picking).toBe(true)
+    expect(effects.attached).not.toHaveBeenCalled()
+  })
+
+  it('does not publish a recycled video element after its episode changed during a read', () => {
+    const { selection, report, effects } = setup()
+    selection.scan(top.tabId, 'share')
+    report(top, [movie])
+    vi.advanceTimersByTime(210)
+    report(top, [{ ...movie, mediaId: 'yt:abcdefghijk' }])
+    expect(selection.picking).toBe(true)
+    expect(effects.share).not.toHaveBeenCalled()
+  })
+
   it('reads the chosen player again after waiting for other frames on an automatic share', () => {
     const { selection, report, effects } = setup()
     selection.scan(top.tabId, 'share')

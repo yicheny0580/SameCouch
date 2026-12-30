@@ -2,6 +2,32 @@ import { expect } from '@playwright/test'
 import { baseURL } from './chromium'
 import { movie, openPanel, position, test } from './friends'
 
+test('a locale redirect during first share uses the new document with no second click', async ({
+  start,
+}) => {
+  const { guest } = await start()
+  const panel = await openPanel(guest)
+  // Reload after the first candidate, inside the discovery window. Listen
+  // for the event type only. No room, invite or player data leaves Chrome.
+  const discovery = panel.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        function first(event: { to?: string; input?: { message?: { type?: string } } }) {
+          if (event.to !== 'engine' || event.input?.message?.type !== 'candidates') return
+          chrome.runtime.onMessage.removeListener(first)
+          resolve()
+        }
+        chrome.runtime.onMessage.addListener(first)
+      }),
+  )
+  await panel.getByTestId('create-share').click()
+  await discovery
+  await guest.goto(baseURL + '/basic?lang=en')
+  await expect(panel.getByTestId('attached')).toBeVisible()
+  await panel.getByRole('button', { name: 'Forward 10 seconds' }).click()
+  await expect.poll(() => position(movie(guest))).toBeCloseTo(10, 1)
+})
+
 test('one-click sharing of an already playing video does not replay the discovery interval', async ({
   start,
 }) => {

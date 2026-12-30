@@ -96,6 +96,8 @@ D221 describes when a struggling viewer can stop the room without rewinding frie
 
 ## Page replacement during playback
 
+D222–D225 extend these checks to the interval before the first attachment.
+
 | Decision                                                                             | Alternatives considered                                                                                                            | Reason and trade-off                                                                                                                                                                                                                                                    |
 | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | D206 · Ask the selected document if it is still present after a matching navigation  | Assume identical video IDs mean identical pages, rescan the whole page on every address change or request more browser permissions | Bilibili can reload the same episode while choosing a locale. The former player then stops reporting. A targeted check costs one local message per matching tab update. A missing document triggers fresh discovery. Late failures from replaced documents are ignored. |

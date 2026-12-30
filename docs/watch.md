@@ -28,6 +28,8 @@ The inviter chooses **Code → Create one-time code**. The guest enters it under
 
 ## Choose a video
 
+If the page reloads while SameCouch is finding your video, it keeps looking for that video on the same tab. If the player changes or more than one video matches, pick the one you want.
+
 Open **Choose video** and click a tab title to see its videos. Click the title again to collapse it. Your current video stays connected. If a tab is missing, click SameCouch in that tab’s toolbar to give the extension access.
 
 Each row shows the site, dimensions, play state and time. Hover over a row or focus it with the keyboard to outline the video on its page. The checkmark shows your current player. To leave it as it is, choose **Cancel** or press Escape inside the picker.

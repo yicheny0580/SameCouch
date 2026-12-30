@@ -4,6 +4,12 @@
 
 The live suite asks whether two fresh browsers can play, control and recover a real video. It uses a **local relay**. An [authenticated production check](operations.md#two-profile-playback) tests a different boundary. Test results depend on the site, account, region, media availability and browser.
 
+## Page changes during attachment on 30 December 2026 (UTC)
+
+The Bilibili page for the autoplay test replaced its document between the first decoded frame and a second check 1.6 seconds later in each of two fresh profiles. A test that waited for the page to settle could seek past both buffers to 265.6 seconds, resume with a 16.8 ms median gap over 42 pairs and refresh. A separate early attempt failed to attach the guest.
+
+The [local regression](../e2e/selection.spec.ts) isolates the timing. Replacing the page or reloading it immediately after the first candidate left the original request pointing to a document that could no longer respond. Both cases passed after [checking the document during discovery](decisions/09-slow-playback.md#reload-during-first-share). On a subsequent Bilibili check with no extra delay, both profiles attached. A sign-in prompt blocked playback before the seek. The original long-seek clip also required sign-in, so neither early attempt establishes that signed-out playback will work.
+
 ## Sharing and slow playback on 30 December 2026 (UTC)
 
 Using isolated Chromium profiles on macOS, I started each video **before installing the local preview**. I measured 12 seconds, loaded the extension, shared the running player through Chrome’s side panel and measured another 12 seconds. The room used a disposable relay and simulated membership. I counted media events from the share click, including the time before the second sample.

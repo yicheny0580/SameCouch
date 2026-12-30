@@ -40,6 +40,7 @@ export class Selection {
   private mode: Mode = 'recover'
   private generation = Date.now()
   private expectedPage?: string
+  private replacingMedia?: string
   private readonly seen = new Map<number, Frame>()
   private readonly retired = new Map<string, FrameAddress>()
   private chooseTimer?: ReturnType<typeof setTimeout>
@@ -51,6 +52,7 @@ export class Selection {
   private reading?: Player
   private readonly alternatives = new Map<string, string>()
   private waitingForPage = false
+  private retriedAccess = false
 
   constructor(private readonly effects: SelectionEffects) {}
 
@@ -134,6 +136,13 @@ export class Selection {
     this.expectedPage =
       expectedPage ??
       (mode === 'recover' && this.previous ? canonicalMediaId(this.previous.page) : undefined)
+    this.startSearch(tabId)
+  }
+
+  // Resuming the same request must not give it another minute of discovery.
+  private startSearch(tabId: number) {
+    this.waitingForPage = false
+    clearTimeout(this.timeout)
     this.searching = true
     this.limitScan()
     this.effects.notice()
@@ -146,6 +155,42 @@ export class Selection {
     }
     this.effects.inject(tabId)
     this.effects.changed()
+  }
+
+  private get canResume() {
+    return !!this.expectedPage && !this.waitingForPage && !this.offerKey && this.mode !== 'recover'
+  }
+
+  private forgetDocument() {
+    if (this.canResume) {
+      // A reload can keep the article URL but change its embedded movie.
+      // Preserve the original choice, including a tie that still needs a click.
+      const live = this.candidates.filter((p) => p.score >= 0)
+      if (live.length > 1) this.mode = 'pick'
+      else this.replacingMedia ??= live[0]?.mediaId
+    }
+    this.highlight()
+    clearTimeout(this.chooseTimer)
+    this.chooseTimer = undefined
+    clearTimeout(this.timeout)
+    this.reading = undefined
+    this.hosts = []
+    for (const { source } of this.seen.values()) this.retire(source)
+  }
+
+  /** The browser could not reach this exact document. A delayed failure for
+   * an older page must never interrupt a newer selection in the same tab. */
+  unreachable(tabId: number, documentId: string) {
+    if (
+      this.scanTab === tabId &&
+      this.canResume &&
+      this.seen.get(0)?.source.documentId === documentId
+    ) {
+      this.forgetDocument()
+      this.startSearch(tabId)
+    } else if (this.current?.tabId === tabId && this.current.documentId === documentId) {
+      this.effects.inject(tabId)
+    }
   }
 
   /** Abandon the destination, keeping the current player's generation and controls. */
@@ -193,10 +238,23 @@ export class Selection {
 
   /** Only fresh Chrome injection results can reauthorize a retired document after history restoration. */
   permissions(tabId: number, hosts: string[], error?: string, documents?: string[]) {
-    if (this.scanTab !== tabId) return
+    if (this.scanTab !== tabId || this.waitingForPage) return
     this.hosts = hosts
     if (error) {
-      this.endSearch()
+      // A page can disappear during the first injection. Keep one initial
+      // request for the next matching load or toolbar grant, without polling.
+      if (
+        this.canResume &&
+        (this.mode === 'share' || this.mode === 'attach') &&
+        !this.current &&
+        !this.seen.size &&
+        !this.retriedAccess
+      ) {
+        this.retriedAccess = true
+        this.waitingForPage = true
+        this.searching = false
+        clearTimeout(this.timeout)
+      } else this.endSearch()
       this.hosts = hosts
       this.effects.notice(error)
     } else if (documents) {
@@ -227,8 +285,7 @@ export class Selection {
   ) {
     if (this.waitingForPage && tabId === this.scanTab) {
       if (event === 'visible' && page) {
-        if (canonicalMediaId(page) === this.expectedPage)
-          this.scan(tabId, this.mode, this.expectedPage)
+        if (canonicalMediaId(page) === this.expectedPage) this.startSearch(tabId)
         else {
           this.endSearch()
           this.effects.notice('The tab opened a different page. Choose a video.')
@@ -245,8 +302,12 @@ export class Selection {
       if (this.current?.tabId === tabId) this.retire(this.current)
       if (this.pending?.tabId === tabId) this.retire(this.pending)
       if (this.scanTab === tabId) {
-        for (const { source } of this.seen.values()) this.retire(source)
-        this.endSearch()
+        const resume = event === 'reloading' && this.canResume && this.mode !== 'pick'
+        this.forgetDocument()
+        if (resume) {
+          this.waitingForPage = true
+          this.searching = true
+        } else this.endSearch()
         this.effects.changed()
       }
       return
@@ -264,6 +325,10 @@ export class Selection {
     // A tab's late "complete" event must not turn an explicit picker into automatic recovery.
     if (this.scanTab === tabId && this.mode !== 'recover') {
       this.expectedPage ??= id
+      // Chrome may report only a URL update for a full locale redirect.
+      // A normal history edit still has a working top document.
+      const top = this.seen.get(0)?.source
+      if (top && this.canResume) this.effects.driver(top, { to: 'driver', type: 'observe' })
       return
     }
     if (this.scanTab !== undefined && this.mode !== 'recover') return
@@ -326,9 +391,10 @@ export class Selection {
     this.seen.set(frameId, { source, players })
     if (this.reading?.documentId === documentId) {
       const key = keyFor(this.reading)
+      const { mediaId } = this.reading
       this.reading = undefined
       clearTimeout(this.timeout)
-      const fresh = players.find((p) => keyFor(p) === key)
+      const fresh = players.find((p) => keyFor(p) === key && p.mediaId === mediaId)
       if (fresh) this.offer(fresh)
       else {
         this.mode = 'pick'
@@ -372,11 +438,12 @@ export class Selection {
     const [best] = list
     if (!best || this.mode === 'pick') return
     if (this.mode === 'attach' || this.mode === 'share' || this.opening) {
-      const mismatch = this.mode === 'follow-host' && best.mediaId !== this.expectedPage
+      const mismatch =
+        (this.mode === 'follow-host' && best.mediaId !== this.expectedPage) ||
+        (this.replacingMedia !== undefined && best.mediaId !== this.replacingMedia)
       if (mismatch || ambiguous(best, list[1])) {
         this.mode = 'pick'
-        if (mismatch)
-          this.effects.notice('The player differs from the shared video. Choose a video.')
+        if (mismatch) this.effects.notice('The player has changed. Choose a video.')
         this.effects.changed()
         return
       }
@@ -578,9 +645,11 @@ export class Selection {
     this.offerKey = undefined
     this.reading = undefined
     this.waitingForPage = false
+    this.retriedAccess = false
     this.cancel()
     this.scanTab = undefined
     this.expectedPage = undefined
+    this.replacingMedia = undefined
     this.hosts = []
     this.seen.clear()
   }

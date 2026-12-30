@@ -152,7 +152,7 @@ export async function route(msg: RouterMessage, deliver: (input: Input) => Promi
       const response = await chrome.tabs
         .sendMessage<DriverMessage, { ok: boolean }>(tabId, msg.message, { documentId })
         .catch(() => undefined)
-      if (msg.message.type === 'observe' && !response?.ok) {
+      if ((msg.message.type === 'observe' || msg.message.type === 'scan') && !response?.ok) {
         await deliver({ type: 'tab', event: 'scan', tabId, documentId })
       }
       break

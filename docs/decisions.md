@@ -70,6 +70,8 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D210–D216](decisions/09-slow-playback.md#slow-playback) cover detection, recovery, private hints and browser checks. [D217–D218](decisions/09-slow-playback.md#colors) cover the light and dark colors and the toolbar icon. [D219–D220](decisions/09-slow-playback.md#first-share-and-regression-checks) cover the automatic share and theme tests. [D221](decisions/09-slow-playback.md#pausing-a-slow-copy) covers a native pause when one viewer is already behind.
 
+[D222–D225](decisions/09-slow-playback.md#reload-during-first-share) cover the same video reloading before the first attachment, the limits on retrying and the cases that still require a choice.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.

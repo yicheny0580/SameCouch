@@ -20,6 +20,8 @@ localSeconds = max(0, roomSeconds + localOffsetSeconds)
 
 When a viewer shares a video, wait 200 ms for other frames to report. Take one more reading from the chosen player before sending its position, speed and playing state. Using the initial position of a running video can cause an immediate rewind because the discovery delay exceeds the usual drift tolerance. If that choice becomes ambiguous, reopen the picker.
 
+During discovery, a page can reload without changing its video ID. On a matching tab update, [selection](../apps/extension/src/offscreen/selection.ts) checks whether the original document still responds. If it disappeared, discard its candidates and any unfinished clock read. A replacement must match the requested tab and page, and a change of embedded video requires a choice. The original one-minute deadline still applies. A cancelled search, a different page or an already submitted share cannot start another share.
+
 The driver keeps the signed target until playback reaches the start of a shorter copy. Where the decoder snaps short of the last keyframe, the player can run through the final 2.5 seconds and signal its own end. The first shared duration is useful for the panel's timeline. A player with longer credits keeps running after that reference duration. Each physical player bounds its own seeks.
 
 | Condition                                                                                   | Action                                                                                                        |

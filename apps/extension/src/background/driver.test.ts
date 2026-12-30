@@ -157,24 +157,27 @@ describe('trusted browser boundaries', () => {
     await route({ to: 'router', type: 'discovery', action: 'release', tabId: 3 }, deliver)
     expect(sendMessage).toHaveBeenLastCalledWith(3, { to: 'driver', type: 'release' })
   })
-  it('requests a rescan only when the selected document no longer answers', async () => {
-    const command = {
-      to: 'router',
-      type: 'driver',
-      source,
-      message: { to: 'driver', type: 'observe' },
-    } as const
-    await route(command, deliver)
-    expect(deliver).not.toHaveBeenCalled()
-    sendMessage.mockRejectedValueOnce(new Error('Document no longer exists'))
-    await route(command, deliver)
-    expect(deliver).toHaveBeenCalledExactlyOnceWith({
-      type: 'tab',
-      tabId: source.tabId,
-      event: 'scan',
-      documentId: source.documentId,
-    })
-  })
+  it.each(['observe', 'scan'] as const)(
+    'requests a rescan when the document stops answering %s',
+    async (type) => {
+      const command = {
+        to: 'router',
+        type: 'driver',
+        source,
+        message: { to: 'driver', type },
+      } as const
+      await route(command, deliver)
+      expect(deliver).not.toHaveBeenCalled()
+      sendMessage.mockRejectedValueOnce(new Error('Document no longer exists'))
+      await route(command, deliver)
+      expect(deliver).toHaveBeenCalledExactlyOnceWith({
+        type: 'tab',
+        tabId: source.tabId,
+        event: 'scan',
+        documentId: source.documentId,
+      })
+    },
+  )
   it('finds an embedded frame within a shadow root and requests only its origin', async () => {
     const root = document.body
       .appendChild(document.createElement('div'))

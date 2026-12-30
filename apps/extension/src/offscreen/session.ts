@@ -644,12 +644,11 @@ export class Session {
         s.waitForPage(event.tabId, this.room.anchor.mediaId)
       else this.tell('Could not open that video. Choose a tab to sync.')
     } else if (event.type === 'tab') {
-      if (event.event === 'scan' && event.documentId !== s.current?.documentId) return
-      if (
-        event.tabId === this.initialVideo?.tabId &&
-        event.event !== 'visible' &&
-        event.event !== 'scan'
-      )
+      if (event.event === 'scan') {
+        if (event.documentId) s.unreachable(event.tabId, event.documentId)
+        return
+      }
+      if (event.tabId === this.initialVideo?.tabId && event.event !== 'visible')
         this.initialVideo = undefined
       if (
         this.restorePlayer?.tabId === event.tabId &&
