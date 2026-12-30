@@ -58,6 +58,14 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D196](decisions/08-video-selection.md#keyboard-focus-in-the-picker) covers keyboard focus while changing tabs and why the test uses Chrome’s native panel.
 
+[D197–D200](decisions/08-video-selection.md#collapsing-tabs-and-explaining-controls) cover tab collapse, stable ordering, video choices and the Tighter sync explanation.
+
+[D201–D204](decisions/08-video-selection.md#keeping-a-paused-frame-still) cover the native pause position, competing playback commands and how to test for movement after a pause. [D205](decisions/08-video-selection.md#when-to-show-a-choice) explains when the picker omits the two actions.
+
+[D206–D207](decisions/08-video-selection.md#page-replacement-during-playback) cover recovery when a site replaces the document without changing the video ID and the browser test for that case.
+
+[D208](decisions/08-video-selection.md#cost-of-a-preview) covers the local cost of highlighting a video. [D209](decisions/08-video-selection.md#quick-play-and-pause) explains two clicks during one round trip.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.

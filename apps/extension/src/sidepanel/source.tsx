@@ -4,7 +4,7 @@ import { active, canControl } from '@samecouch/sync-core/room'
 import { keyFor, type SessionView } from '../shared'
 import { currentTab, requestHost, type VideoTab } from './api'
 import { Switch, type Controls } from './common'
-import { Picker } from './picker'
+import { localHint, Picker, roomHint } from './picker'
 
 export function hasOtherPlayer(s: SessionView) {
   return Object.entries(s.room.members).some(
@@ -110,11 +110,13 @@ export function Attachment({ session: s, run }: Controls) {
       setWarning('Click SameCouch in the video tab’s toolbar, then retry.')
     }
   }
-  const cancel = () => {
-    setManual(false)
+  const stopSearch = (action: 'collapse' | 'cancel') => {
+    // A tie can open the picker automatically. Collapsing its results
+    // keeps the tab list available without releasing the connected player.
+    setManual(action === 'collapse')
     setWarning('')
     run({ action: 'cancel-scan' })
-    chooseButton.current?.focus()
+    if (action === 'cancel') chooseButton.current?.focus()
   }
   const canStart = canChoose && !s.opening && (!selected || different)
   const busy = !canPlay || s.searching || s.sharing
@@ -166,7 +168,7 @@ export function Attachment({ session: s, run }: Controls) {
       className="attachment grid gap-2"
       aria-label="Video source"
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && picker) cancel()
+        if (e.key === 'Escape' && picker) stopSearch('cancel')
       }}
     >
       {different && !picker && canChoose && tab.page && (
@@ -175,19 +177,21 @@ export function Attachment({ session: s, run }: Controls) {
             <button
               className={share || preferNew ? primary : 'button outline grow'}
               data-testid="share-new"
+              title={roomHint}
               disabled={busy}
               onClick={() => void start(false, true)}
             >
-              Share current video
+              Set room video
             </button>
           )}
           <button
             className={share || preferNew ? 'quiet' : primary}
             data-testid="share"
+            title={localHint}
             disabled={busy}
             onClick={() => void start(false, false)}
           >
-            Sync my copy
+            Match room time
           </button>
         </div>
       )}
@@ -225,7 +229,7 @@ export function Attachment({ session: s, run }: Controls) {
             ref={chooseButton}
             aria-expanded={picker}
             disabled={!picker && (!canPlay || s.sharing || (!anchor && !allowed))}
-            onClick={() => (picker ? cancel() : void start(true, share || preferNew))}
+            onClick={() => (picker ? stopSearch('cancel') : void start(true, share || preferNew))}
           >
             {picker ? 'Cancel' : 'Choose video'}
           </button>
@@ -256,12 +260,13 @@ export function Attachment({ session: s, run }: Controls) {
       )}
       {picker && (
         <Picker
-          activePage={tab?.page}
+          activeTab={tab}
           session={s}
           run={run}
           share={allowed && (mode ?? (share || preferNew))}
           change={setMode}
           canSwitch={!!anchor && allowed}
+          collapse={() => stopSearch('collapse')}
           close={() => setManual(false)}
         />
       )}

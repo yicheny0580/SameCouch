@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { FrameMessage } from '../types'
+import type { DriverMessage, FrameMessage } from '../types'
 import type { Input, RouterMessage } from '../shared'
 import { shareLink, successor } from '../offscreen/media'
 import { canonicalMediaId } from '@samecouch/protocol'
@@ -40,19 +40,22 @@ const candidate = z.object({
   usable: z.boolean().optional(),
 })
 const frameSchema = z.discriminatedUnion('type', [
-  z.object({
-    to: z.literal('sw'),
-    type: z.literal('report'),
-    videoId,
-    generation: z.int().nonnegative(),
-    episode: z.int().nonnegative(),
-    holdRev: z.int().nonnegative().optional(),
-    time: seconds,
-    rate: z.number(),
-    detail: z.string().max(200).optional(),
-    state: z.enum(['ready', 'buffering', 'in_ad', 'blocked', 'ended', 'missing']),
-    action: z.enum(['play', 'pause', 'seek', 'rate']).optional(),
-  }),
+  z
+    .object({
+      to: z.literal('sw'),
+      type: z.literal('report'),
+      videoId,
+      generation: z.int().nonnegative(),
+      episode: z.int().nonnegative(),
+      holdRev: z.int().nonnegative().optional(),
+      anchorRev: z.int().nonnegative().optional(),
+      time: seconds,
+      rate: z.number(),
+      detail: z.string().max(200).optional(),
+      state: z.enum(['ready', 'buffering', 'in_ad', 'blocked', 'ended', 'missing']),
+      action: z.enum(['play', 'pause', 'seek', 'rate']).optional(),
+    })
+    .refine((report) => report.action !== 'pause' || report.anchorRev !== undefined),
   z.object({
     to: z.literal('sw'),
     type: z.literal('candidates'),
@@ -145,7 +148,12 @@ export async function route(msg: RouterMessage, deliver: (input: Input) => Promi
       break
     case 'driver': {
       const { tabId, documentId } = msg.source
-      await chrome.tabs.sendMessage(tabId, msg.message, { documentId }).catch(() => {})
+      const response = await chrome.tabs
+        .sendMessage<DriverMessage, { ok: boolean }>(tabId, msg.message, { documentId })
+        .catch(() => undefined)
+      if (msg.message.type === 'observe' && !response?.ok) {
+        await deliver({ type: 'tab', event: 'scan', tabId, documentId })
+      }
       break
     }
     case 'inject':

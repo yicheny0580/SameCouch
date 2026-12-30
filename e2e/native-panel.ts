@@ -12,7 +12,7 @@ type Button =
   | 'play'
   | 'pause'
   | 'leave'
-type ClickTarget = Button | 'other-tab'
+type ClickTarget = Button | 'other-tab' | 'expanded-tab'
 type Point = { x: number; y: number }
 
 // Chrome owns this surface. It is absent from BrowserContext.pages(). Attach
@@ -63,7 +63,9 @@ export async function nativePanel(browser: CDPSession, workerUrl: string) {
   }
   async function coordinates(id: ClickTarget) {
     const selector =
-      id === 'other-tab' ? '.tab-choice[aria-expanded="false"]' : `[data-testid="${id}"]`
+      id === 'other-tab' || id === 'expanded-tab'
+        ? `.tab-choice[aria-expanded="${id === 'expanded-tab'}"]`
+        : `[data-testid="${id}"]`
     const answer = (await send('Runtime.evaluate', {
       expression: `(() => {
         const button = document.querySelector('${selector}')
@@ -99,13 +101,20 @@ export async function nativePanel(browser: CDPSession, workerUrl: string) {
           tabs: picker?.querySelectorAll('.tab-choice').length ?? 0,
           players: picker?.querySelectorAll('.candidate').length ?? 0,
           tabFocused: document.activeElement.matches('.tab-choice[aria-expanded="true"]'),
+          collapsedFocused: document.activeElement.matches('.tab-choice[aria-expanded="false"]'),
           triggerFocused: document.activeElement.matches('[data-testid="choose"][aria-expanded="false"]')
         }
       })()`,
       returnByValue: true,
     })) as {
       result?: {
-        value?: { tabs: number; players: number; tabFocused: boolean; triggerFocused: boolean }
+        value?: {
+          tabs: number
+          players: number
+          collapsedFocused: boolean
+          tabFocused: boolean
+          triggerFocused: boolean
+        }
       }
     }
     return reply.result?.value

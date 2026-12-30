@@ -44,6 +44,7 @@ async function frame() {
   const sync: DriverSync = {
     to: 'driver',
     type: 'sync',
+    anchorRev: 7,
     videoId,
     generation: 5,
     episode: 7,

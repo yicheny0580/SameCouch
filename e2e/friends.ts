@@ -17,6 +17,51 @@ export function position(video: Locator) {
   return video.evaluate((el) => (el as HTMLVideoElement).currentTime)
 }
 
+// A player can report paused before an echoed command silently seeks it forward.
+// Measure the media clock at the first pause and count even a seek that gets undone.
+export async function trackPause(video: Locator) {
+  const sample = await video.evaluateHandle((node) => {
+    const v = node as HTMLVideoElement
+    const controller = new AbortController()
+    const sample = { position: -1, seeks: 0, restarts: 0 }
+    const { signal } = controller
+    v.addEventListener(
+      'pause',
+      () => {
+        sample.position = v.currentTime
+        v.addEventListener('seeking', () => sample.seeks++, { signal })
+        v.addEventListener('play', () => sample.restarts++, { signal })
+      },
+      { once: true, signal },
+    )
+    return () => {
+      controller.abort()
+      return {
+        ...sample,
+        deltaMs: Math.round((v.currentTime - sample.position) * 1000),
+        paused: v.paused,
+        connected: v.isConnected,
+      }
+    }
+  })
+  return async () => {
+    try {
+      const result = await sample.evaluate((read) => read())
+      expect(result.position).toBeGreaterThan(0)
+      expect(result).toMatchObject({
+        paused: true,
+        connected: true,
+        seeks: 0,
+        restarts: 0,
+        deltaMs: 0,
+      })
+      return result.position
+    } finally {
+      await sample.dispose()
+    }
+  }
+}
+
 // Measure overlapping presentation windows inside the two browser processes.
 // Wall-clock timestamps avoid counting delays between separate CDP replies as drift.
 function sample(locator: Locator) {

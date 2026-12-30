@@ -4,6 +4,23 @@
 
 The live suite asks whether two fresh browsers can play, control and recover a real video. It uses a **local relay**. An [authenticated production check](operations.md#two-profile-playback) tests a different boundary. Test results depend on the site, account, region, media availability and browser.
 
+## Native pause on 30 December 2026 (UTC)
+
+In isolated Chromium profiles on macOS, clicking a playing video or pressing Space could leave its player paused **and still move it forward**. The published 0.2.0 build issued a seek 164–173 ms after the pause event in the four cases below. We measured the element's media clock at the first pause and again after the room had responded. Each cell describes one successful trial with a public video. Network latency and the player’s prior drift can change the size of the jump.
+
+| Site and control       | 0.2.0 movement after pause | Updated build |
+| ---------------------- | -------------------------: | ------------: |
+| Bilibili video surface |                    +221 ms |          0 ms |
+| Bilibili Space         |                    +183 ms |          0 ms |
+| YouTube video surface  |                    +233 ms |          0 ms |
+| YouTube Space          |                    +191 ms |          0 ms |
+
+The published package and the preview ran with Chrome’s native side panel, a disposable relay and simulated membership. The site pause button and the panel pause button also held steady in both builds. We measured no seeks after the updated player's pause. The [browser test](../e2e/watch.live.ts) checks the stopped position and counts subsequent seeks. The [local test](../e2e/watch.spec.ts) checks a second viewer, an intentional seek and resume.
+
+On a separate Bilibili run, the site replaced the document but kept the same video ID. A click stopped the player while the room kept playing. After the [reconnection change](decisions/08-video-selection.md#page-replacement-during-playback), a run confirmed both click and Space controlled the room after that replacement. In other signed-out profiles Bilibili required sign-in before we could test pause or the next part. Those attempts stopped at the prompt.
+
+The cross-site tests passed in the same development round. Closing a Bilibili tab cleared the old clock, Kubb used its own position, and a guest followed an explicit YouTube-to-Kubb switch while the Bilibili preview stayed private. Two viewers also paused, sought, resumed and refreshed on YouTube and Kubb. The median gaps after a seek were 16.6 ms and 16.8 ms respectively, on one computer using a local relay.
+
 ## Following the host on 28 December 2026 (UTC)
 
 **Development build · Chromium 161.0.8219.4 on macOS.** Two temporary profiles played YouTube. The guest enabled **Follow host**. The host opened and refreshed Bilibili without sharing. The guest stayed on YouTube. When the host explicitly shared Kubb, the guest’s existing tab opened it. Clicking the toolbar icon once granted access. The guest then paused both players.

@@ -16,6 +16,22 @@ test('one click creates a room with the current video and a matching reload need
   await expect.poll(() => position(movie(guest))).toBeCloseTo(10, 1)
 })
 
+test('a full navigation with an unchanged video ID keeps the player connected and able to pause', async ({
+  start,
+}) => {
+  const { mia } = await start()
+  await mia.page.getByTestId('fixture-seek').click()
+  await expect(mia.panel.getByTestId('seek')).toHaveAttribute('aria-valuetext', '01:14')
+  // Changing a tracking or locale parameter can replace the document without
+  // Chrome emitting a separate loading event for the previous URL.
+  await mia.page.goto(baseURL + '/basic?lang=en')
+  await expect.poll(() => position(mia.video), { timeout: 3500 }).toBeCloseTo(74, 1)
+  await mia.panel.getByTestId('play').click()
+  await expect(mia.video).toHaveJSProperty('paused', false)
+  await mia.page.getByTestId('fixture-pause').click()
+  await expect(mia.panel.getByTestId('play')).toBeVisible()
+})
+
 test('closing a solo video clears its clock and one click shares the next tab from its own position', async ({
   start,
 }) => {
@@ -81,8 +97,28 @@ test('choose a tab, preview two equal videos and control only the chosen one', a
   await expect(choose).toBeInViewport()
   await choose.click()
   const tabs = panel.getByRole('group', { name: 'Choose video' })
+  const mode = tabs.getByRole('group', { name: 'Use selection' })
+  await expect(tabs.getByRole('button', { name: /Video 1/ })).toBeVisible()
+  await expect(mode).toHaveCount(0)
   await tabs.getByRole('button', { name: /Strict CSP/ }).click()
+  await expect(mode).toBeVisible()
   const second = tabs.getByRole('button', { name: /Video 2/ })
+  await expect(second).toContainText('00:26')
+  const header = tabs.getByRole('button', { name: /Strict CSP/ })
+  await second.hover()
+  await expect.poll(() => alternate.evaluate((el) => el.getAnimations().length)).toBe(1)
+  await header.click()
+  await expect(mode).toHaveCount(0)
+  await expect(header).toHaveAttribute('aria-expanded', 'false', { timeout: 3000 })
+  await expect(header).toBeFocused()
+  await expect(second).toHaveCount(0)
+  await expect.poll(() => alternate.evaluate((el) => el.getAnimations().length)).toBe(0)
+  await expect(panel.getByRole('heading', { name: /Basic player/ })).toBeVisible()
+  await header.press('Enter')
+  await expect(second).toContainText('00:26')
+  await header.press('Space')
+  await expect(header).toHaveAttribute('aria-expanded', 'false')
+  await header.click()
   await expect(second).toContainText('00:26')
   await expect(tabs.getByRole('button', { name: /Video 1/ })).toContainText('00:00')
   expect(await panel.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
@@ -107,6 +143,10 @@ test('choose a tab, preview two equal videos and control only the chosen one', a
   await alternate.evaluate((el) => el.remove())
   await expect(panel.getByTestId('attached')).toHaveCount(0)
   await expect(tabs).toBeVisible({ timeout: 3000 })
+  await header.click()
+  await expect(header).toHaveAttribute('aria-expanded', 'false')
+  await expect(tabs).toBeVisible()
+  await expect(tabs.getByRole('button', { name: /Video 1/ })).toHaveCount(0)
   expect(await position(movie(other))).toBe(0)
 })
 
@@ -125,7 +165,7 @@ test('two tabs with the same URL stay independent until an explicit handoff', as
     'aria-expanded',
     'true',
   )
-  await picker.getByRole('button', { name: 'Sync my copy' }).click()
+  await picker.getByRole('button', { name: 'Match room time' }).click()
   expect(await position(movie(second))).toBe(0)
   await picker.getByRole('button', { name: /Video 1/ }).click()
   await expect.poll(() => position(movie(second))).toBeCloseTo(74, 1)
@@ -154,6 +194,8 @@ test('a guest can sync another copy without replacing the shared video or changi
   await expect(mia.panel.getByRole('heading', { name: /Basic player/ })).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Play room' })).toBeDisabled()
   await panel.getByRole('button', { name: 'Choose video' }).click()
-  await expect(panel.getByRole('button', { name: 'Share with room' })).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: 'Set room video' })).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: /Video 1/ })).toBeVisible()
+  await expect(panel.getByText(/Only your player/)).toHaveCount(0)
   expect(await position(mia.video)).toBeCloseTo(74, 1)
 })

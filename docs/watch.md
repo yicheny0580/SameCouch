@@ -14,7 +14,7 @@ A sign-in lasts up to 24 hours across rooms. A room link contains the key to tha
 
 ## Start a room
 
-These steps apply from **0.2.0**. If Chrome still shows **0.1.4**, use **Create room** followed by **Share current video**. Its manual picker is the scan icon. That build has no **Follow host** switch. After opening a shared link in that version, attach your video separately.
+Use the same build as your friends for consistent pause behavior. The current development build changes two picker labels from version 0.2.0. [See what each choice does](#choose-a-video).
 
 **Host.** Check the video’s page title and address. Open SameCouch from that tab, enter a nickname and choose **Create room and share video**. Choose **Copy invite** and send the whole link privately. If you want to pick the video later, choose **Create empty room**.
 
@@ -28,19 +28,23 @@ The inviter chooses **Code → Create one-time code**. The guest enters it under
 
 ## Choose a video
 
-Use **Choose video** at the top of the panel. Expand a tab to see its players. If a tab is missing, click SameCouch in that tab’s toolbar. Chrome only exposes the titles of pages the extension can access.
+Open **Choose video** and click a tab title to see its videos. Click the title again to collapse it. Your current video stays connected. If a tab is missing, click SameCouch in that tab’s toolbar to give the extension access.
 
-The picker shows playback status, time, duration, player dimensions and site. Hover over a row or focus it with the keyboard to outline the player on the page. Select a row to use it. To keep your current player, click **Cancel** or press Escape with the picker focused. On a page with several plausible players, SameCouch asks you to pick one.
+Each row shows the site, dimensions, play state and time. Hover over a row or focus it with the keyboard to outline the video on its page. The checkmark shows your current player. To leave it as it is, choose **Cancel** or press Escape inside the picker.
 
-- **Share with room** changes the video for everyone. The new video keeps its own position and paused or playing state.
-- **Sync my copy** changes only your player. It follows the room clock, which is useful for another site or a different cut. The heading names your video. If the room uses another source, **Room timeline** identifies it.
+Suppose the room is at 12:00 and the video you found is at 2:00. Choose what should happen, then click a video row.
+
+- **Set room video** starts the room on the selected video at 2:00. Everyone gets its title, link and play state. On 0.2.0 this is **Share with room**.
+- **Match room time** moves just your player to 12:00, adjusted for your offset. Use it to watch another copy of the same episode. On 0.2.0 this is **Sync my copy**.
+
+When the only video is already connected to the same room timeline, the picker hides both choices. If you switch tabs and see these buttons above **Choose video**, clicking one uses the video on that tab immediately. SameCouch asks you to pick a row if several videos look equally likely.
 
 ## When the host changes videos
 
 Play, pause and seek already sync once you connect a player. **Follow host** controls what opens when the host shares a different video.
 
 1. **Guest** — Connect a video. To switch automatically, turn on **Follow host** under your player. It starts off. Your choice lasts for this room until you switch it off or leave.
-2. **Host** — Try links, refresh or go back. Your previews stay private. When you decide, click **Share new video**. If you opened a separate tab, click **Share current video** there. The new video keeps its own position and play state.
+2. **Host** — Try links, refresh or go back. Your previews stay private. When you decide, click **Share new video**. If you kept your original player open and switched tabs, choose **Set room video** on the new tab. The new video keeps its own position and play state.
 3. **Guest** — With **Follow host** on, a recognized video opens in the connected tab. With it off, your old player pauses and stays on its page. Check the site above **Open and sync** and click to open it, or use **Choose video** for your own copy.
 
 While the guest sees **Opening video…**, SameCouch is still looking for the player. There’s no need to retry. The search can take up to a minute after the page opens. **Choose video** is available throughout. If Chrome needs permission, follow the toolbar or frame prompt.
@@ -73,10 +77,14 @@ Use two profiles or two computers. Start with the default settings. **Host-only 
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Wait for a friend       | Leave **Couch mode** on. Buffering and detected ads pause the room. A deliberate pause stays in effect after the wait. **Continue now** releases current waits.                                                                                                        |
 | Let others keep playing | Turn **Couch mode** off for solo catch-up. This changes the setting for the whole room.                                                                                                                                                                                |
-| Change only your player | Open another copy of this episode, click the toolbar icon and choose **Sync my copy**. **Detach** lets you stay in the room without a player.                                                                                                                          |
-| Change the shared video | Click SameCouch on the new tab and choose **Share current video** or **Share new video**. On the same page, use **Choose video** and select **Share with room**.                                                                                                       |
+| Change only your player | Open another copy, click the toolbar icon and choose **Match room time**. If you have no player yet, use **Attach my video**. **Detach** lets you stay in the room without a player.                                                                                   |
+| Change the shared video | Choose **Set room video** on the new tab or in **Choose video**. If you have no connected player, choose **Share current video** or **Share new video**.                                                                                                               |
 | Follow a series         | Each viewer can enable **Follow this series** to share the next title and link. A recognized next episode waits for everyone to finish or agree. Confirm ambiguous matches. **Player settings → Allow site access on…** grants browser access to that site separately. |
 | End your participation  | **Leave room** clears this room from your profile. Closing a tab or the panel keeps you in the room. [Sign out](access.md#sign-in) ends your account session in this profile.                                                                                          |
+
+### Tighter sync
+
+Leave **Player settings → Tighter sync** off for steadier playback. Turn it on if you notice a small timing gap between players. Your player will speed up or slow down more often. This affects only you. The info button explains the setting without changing it. Press Escape to close the explanation.
 
 ### Different intros and ads
 
@@ -100,7 +108,7 @@ Your Google email stays out of room messages. The service owner can see it in Me
 | **Player blocked** or no sound         | Finish the site's sign-in or start its player locally. Respond to **Click to play** or **Click to unmute**. Check that the site itself can play the target scene.                                                  |
 | Refresh, closed tab or multiple copies | A matching player can reconnect automatically. Use **Reopen and sync** to return to the shared video. When no player remains, the old title and timeline disappear. Switching focus alone never transfers control. |
 | Everyone closed their videos           | Reattach and explicitly play. After ten minutes with no players, create a new room and share a fresh invitation. A guest alone cannot revive an empty relay.                                                       |
-| The same content stays out of sync     | Check both episode numbers, then align a shared paused scene. **Player settings → Tighter sync** corrects smaller differences more often.                                                                          |
+| The same content stays out of sync     | Check both episode numbers, then align a shared paused scene. For smaller timing gaps, try [Tighter sync](#tighter-sync).                                                                                          |
 | An invitation leaked                   | Leave, create a new room and share its fresh invitation privately.                                                                                                                                                 |
 
 See [observed site limitations](live-sites.md) and [how room data is handled](architecture.md#privacy-and-limits). When reporting a problem, include the site, Chrome and extension versions, steps and the panel status. Leave out private links, account details, messages and screenshots containing them.

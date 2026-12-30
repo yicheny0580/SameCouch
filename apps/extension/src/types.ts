@@ -17,6 +17,8 @@ export interface Report {
   generation: number
   episode: number
   holdRev?: number
+  /** Revision of the running clock when this player paused. */
+  anchorRev?: number
   time: number
   rate: number
   state: 'ready' | 'buffering' | 'in_ad' | 'blocked' | 'ended' | 'missing'
@@ -42,6 +44,7 @@ export interface DriverSync {
   holdRev?: number
   /** The room clock is stopped solely for an ad while play is still intended. */
   adWait?: boolean
+  anchorRev: number
   control: boolean
   seekRev: number
   precise?: boolean

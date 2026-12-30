@@ -16,7 +16,7 @@ const heartbeatMs = 1500
 const leaseMs = 12000
 const pointerIdleMs = 5000
 const inputWindowMs = 160
-const playWindowMs = 50
+const toggleWindowMs = 50
 
 /** A binding is never reused across room episodes or physical player replacements. */
 export class Driver implements MediaDriver<DriverSync> {
@@ -40,12 +40,12 @@ export class Driver implements MediaDriver<DriverSync> {
   private lastReport = -Infinity
   private lastState?: Report['state']
   private lastDetail?: string
-  private readonly pending = new Set<Action>()
+  private readonly pending = new Map<Action, number>()
   private playbackEventUntil = 0
   private publishTimer = 0
   private pressed?: { id: number; last: number }
   private needsPlayable = false
-  private acknowledgeUntil = 0
+  private awaiting?: { action: Action; until: number }
   private correctionDue = 0
   private supersedeSeek: 'room' | 'offset' | undefined
   private bufferingSince?: number
@@ -135,7 +135,13 @@ export class Driver implements MediaDriver<DriverSync> {
   update(goal: DriverSync): void {
     const holdRev = goal.holdRev ?? 0
     const previousHold = this.goal.holdRev ?? 0
-    if (goal.at < this.goal.at || goal.seekRev < this.goal.seekRev || holdRev < previousHold) return
+    if (
+      goal.at < this.goal.at ||
+      goal.anchorRev < this.goal.anchorRev ||
+      goal.seekRev < this.goal.seekRev ||
+      holdRev < previousHold
+    )
+      return
     const now = performance.now()
     if (holdRev !== previousHold) this.lastState = undefined
     const adjusted = (goal.offset ?? 0) !== (this.goal.offset ?? 0)
@@ -158,10 +164,19 @@ export class Driver implements MediaDriver<DriverSync> {
       this.supersedeSeek = adjusted ? 'offset' : 'room'
       this.bufferingSince = undefined
     }
-    if (goal.playing !== this.goal.playing) this.playbackEventUntil = 0
-    if (changed || goal.rate !== this.goal.rate || goal.playing !== this.goal.playing) {
-      this.acknowledgeUntil = 0
+    const toggled = goal.playing !== this.goal.playing
+    const echo = toggled && this.toggleInFlight(now)?.action === (goal.playing ? 'play' : 'pause')
+    if (toggled && !echo) this.playbackEventUntil = 0
+    if (changed || goal.rate !== this.goal.rate || toggled) {
+      this.awaiting = undefined
       this.correctionDue = 0
+      // A second click may have stopped the movie before the first Play
+      // was ordered. Keep that frame on the newly acknowledged clock.
+      const reverse = goal.playing ? 'pause' : 'play'
+      if (echo && this.pending.size === 1 && this.pending.has(reverse)) {
+        this.pending.set(reverse, goal.anchorRev)
+        this.schedulePublish()
+      }
     }
     // If a friend's stream enters the break a few frames earlier, an
     // immediate pause can strand this player just before its own marker.
@@ -212,7 +227,7 @@ export class Driver implements MediaDriver<DriverSync> {
     this.cancelGesture()
     this.drift.reset()
     this.lastMoved = performance.now()
-    this.acknowledgeUntil = 0
+    this.awaiting = undefined
     this.correctionDue = 0
   }
 
@@ -244,7 +259,9 @@ export class Driver implements MediaDriver<DriverSync> {
     const now = performance.now()
     this.intent.gesture(now)
     const playing = !this.video.paused
-    if (playing === this.goal.playing) this.playbackEventUntil = now + inputWindowMs
+    const expected = this.toggleInFlight(now)?.action
+    if (playing === this.goal.playing || expected === (playing ? 'play' : 'pause'))
+      this.playbackEventUntil = now + inputWindowMs
     return true
   }
 
@@ -304,8 +321,14 @@ export class Driver implements MediaDriver<DriverSync> {
             ? 1
             : 0
     if (!this.intent.accept(action, value, now)) return
-    this.pending.add(action)
+    // A room command can arrive between the gesture and publication.
+    this.pending.set(action, this.goal.anchorRev)
     this.schedulePublish()
+  }
+
+  private toggleInFlight(now: number) {
+    const sent = this.awaiting
+    if (sent && now < sent.until && (sent.action === 'play' || sent.action === 'pause')) return sent
   }
 
   private schedulePublish(): void {
@@ -314,25 +337,38 @@ export class Driver implements MediaDriver<DriverSync> {
     // Keep the native slider in charge until release. Some players pause on
     // pointerdown and only emit seeking during movement, before pointerup.
     if (this.pressed && (this.pending.has('seek') || this.pending.has('pause'))) return
-    // A standalone start is already advancing locally. Waiting the full
-    // drag interval puts peers more than 150 ms behind on the first frame.
-    const playOnly = !this.pressed && this.pending.size === 1 && this.pending.has('play')
-    const delay = playOnly ? playWindowMs : inputWindowMs
+    // A single play or pause is already visible locally. Keep the longer
+    // settling window for scrubbing, speed changes and combined actions.
+    const toggle =
+      !this.pressed &&
+      this.pending.size === 1 &&
+      (this.pending.has('play') || this.pending.has('pause'))
+    // Until the first command returns, the opposite one looks redundant
+    // against the old clock. A new goal reschedules it, or the wait expires.
+    const now = performance.now()
+    const sent = this.toggleInFlight(now)
+    const wait =
+      sent && this.pending.has(sent.action === 'play' ? 'pause' : 'play') ? sent.until - now : 0
+    const delay = toggle ? Math.max(toggleWindowMs, wait) : inputWindowMs
     const { video } = this
     this.publishTimer = window.setTimeout(() => {
       const actions = [...this.pending]
       this.cancelPublish()
       if (!this.valid() || !this.goal.control || this.quarantined() || video.ended) return
-      for (const kind of actions) {
+      for (const [kind, anchorRev] of actions) {
         if (kind === 'play' && (video.paused || this.goal.playing)) continue
         if (kind === 'pause' && (!video.paused || !this.goal.playing)) continue
-        this.acknowledgeUntil = performance.now() + 900
-        this.report('ready', undefined, kind)
+        this.awaiting = { action: kind, until: performance.now() + 900 }
+        this.report('ready', undefined, { action: kind, anchorRev })
       }
     }, delay)
   }
 
-  private report(state: Report['state'], detail?: string, action?: Action): void {
+  private report(
+    state: Report['state'],
+    detail?: string,
+    command?: { action: Action; anchorRev: number },
+  ): void {
     const now = performance.now()
     if (state === 'buffering') {
       this.bufferingSince ??= now
@@ -340,7 +376,7 @@ export class Driver implements MediaDriver<DriverSync> {
         detail ??= 'Still loading. Check the video or choose another tab.'
     } else this.bufferingSince = undefined
     if (
-      !action &&
+      !command &&
       state === this.lastState &&
       detail === this.lastDetail &&
       now - this.lastReport < heartbeatMs
@@ -358,9 +394,9 @@ export class Driver implements MediaDriver<DriverSync> {
       time: this.entry.stitched?.current
         ? this.entry.stitched.timeline.content(this.video.currentTime)
         : this.video.currentTime,
-      rate: action === 'rate' ? this.video.playbackRate : this.goal.rate,
+      rate: command?.action === 'rate' ? this.video.playbackRate : this.goal.rate,
       detail,
-      action,
+      ...command,
     })
   }
 
@@ -454,7 +490,7 @@ export class Driver implements MediaDriver<DriverSync> {
       this.cancelMarkerWait()
     }
     if (this.pressed && now - this.pressed.last >= pointerIdleMs) this.cancelGesture()
-    if (this.pending.size || now < this.acknowledgeUntil) {
+    if (this.pending.size || (this.awaiting && now < this.awaiting.until)) {
       if (this.pressed && this.pending.size) this.report('ready', this.lastDetail)
       return
     }

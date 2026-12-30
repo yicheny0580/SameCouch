@@ -386,6 +386,7 @@ export class Session {
         generation: player.generation,
         episode: this.room.episode,
         target: 0,
+        anchorRev: this.room.anchor?.rev ?? 0,
         at: Date.now(),
         playing: false,
         rate: 1,
@@ -517,6 +518,7 @@ export class Session {
         manualAd: this.manualAd,
         holdRev: this.holdRev,
         adWait: !this.self?.next && waitingOnlyForAds(this.room),
+        anchorRev: anchor.rev,
         control: this.allowed && !this.self?.next,
         precise: this.precise,
       },
@@ -581,13 +583,17 @@ export class Session {
     }
     if (r.action && this.allowed && r.state === 'ready' && !this.manualAd) {
       const episode = room.episode
-      if (r.action === 'seek')
+      const position = Math.min(1e8, Math.max(0, r.time - this.offset))
+      if (r.action === 'seek') this.transport.dispatch({ kind: 'seek', episode, position })
+      else if (r.action === 'pause') {
+        if (r.anchorRev === undefined) return
         this.transport.dispatch({
-          kind: 'seek',
+          kind: 'pause',
           episode,
-          position: Math.max(0, r.time - this.offset),
+          frame: { anchorRev: r.anchorRev, position },
         })
-      else if (r.action === 'rate') this.transport.dispatch({ kind: 'rate', episode, rate: r.rate })
+      } else if (r.action === 'rate')
+        this.transport.dispatch({ kind: 'rate', episode, rate: r.rate })
       else this.transport.dispatch({ kind: r.action, episode })
     }
     if (this.lastReport - this.lastSync > 2900) this.sync()
@@ -630,6 +636,7 @@ export class Session {
         s.waitForPage(event.tabId, this.room.anchor.mediaId)
       else this.tell('Could not open that video. Choose a tab to sync.')
     } else if (event.type === 'tab') {
+      if (event.event === 'scan' && event.documentId !== s.current?.documentId) return
       if (
         event.tabId === this.initialVideo?.tabId &&
         event.event !== 'visible' &&

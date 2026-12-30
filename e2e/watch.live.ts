@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { launchProfile, openPublicPlayer, triggerAction, waitForServices } from './chromium'
-import { connect, measureGap, openPanel } from './friends'
+import { connect, measureGap, openPanel, trackPause } from './friends'
 
 // Only public pages, temporary profiles and a local room. No login, network interception,
 // site mocks, ad controls or changes to browser policy. Ambiguous results fail the check.
@@ -294,6 +294,65 @@ test('Bilibili to Kubb · close the first tab and share the other site from its 
     await context.close()
   }
 })
+
+for (const name of ['Bilibili autoplay', 'YouTube buffered'] as const) {
+  test(name + ' · keep the paused frame after a click or Space', async ({ headless }) => {
+    await waitForServices()
+    const context = await launchProfile(headless, undefined, true)
+    try {
+      const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'))
+      const page = context.pages()[0] ?? (await context.newPage())
+      await page.setViewportSize({ width: 1280, height: 768 })
+      await openPublicPlayer(page, sites[name])
+      await triggerAction(page, worker)
+      const { panel } = await connect(page, 'Mia')
+      const video = page.locator('video:visible').first()
+      async function sample() {
+        const state = await media(video)
+        if (state.signIn) throw new Error('Bilibili requires sign-in for this profile.')
+        return state
+      }
+      for (const input of ['click', 'Space']) {
+        const play = panel.getByTestId('play')
+        if (await play.isVisible()) await play.click()
+        await page.bringToFront()
+        const start = await sample()
+        await expect
+          .poll(async () => {
+            const current = await sample()
+            return current.decoded && !current.paused && current.time > start.time + 1
+          })
+          .toBe(true)
+        const checkPause = await trackPause(video)
+        if (input === 'click') {
+          // Both sites can put a transparent control layer over the movie.
+          await video.scrollIntoViewIfNeeded()
+          const box = await video.boundingBox()
+          if (!box) throw new Error('No visible player.')
+          await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.45)
+        } else await page.keyboard.press('Space')
+        await expect
+          .poll(
+            async () => ({
+              playerPaused: (await sample()).paused,
+              roomPaused: await play.isVisible(),
+            }),
+            { timeout: 5000, message: name + ' native pause by ' + input },
+          )
+          .toEqual({ playerPaused: true, roomPaused: true })
+        // Cover the driver's 900 ms command wait and the next correction tick.
+        await page.waitForTimeout(1200)
+        const frame = await checkPause()
+        const roomTime = Number(await panel.getByTestId('seek').inputValue())
+        expect(Math.abs(roomTime - frame)).toBeLessThanOrEqual(0.051)
+        console.log(name, input, 'held the paused frame with no seek')
+      }
+      await panel.getByTestId('leave').click()
+    } finally {
+      await context.close()
+    }
+  })
+}
 
 for (const [name, url] of Object.entries(sites)) {
   const autoplay = name === 'Bilibili autoplay'

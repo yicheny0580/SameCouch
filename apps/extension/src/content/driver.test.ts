@@ -51,6 +51,7 @@ function binding(overrides: Partial<DriverSync> = {}) {
   const goal: DriverSync = {
     to: 'driver',
     type: 'sync',
+    anchorRev: 1,
     videoId: 'film',
     generation: 2,
     episode: 3,
@@ -605,6 +606,151 @@ describe('native controls', () => {
     fire('pause')
     vi.advanceTimersByTime(200)
     expect(actions()).toEqual([])
+  })
+
+  it('shares a standalone pause promptly, but ignores one the player immediately cancels', () => {
+    const { fire, state, driver, goal, actions } = controls()
+    state.paused = false
+    driver.update({ ...goal, playing: true, at: Date.now() })
+    fire('click')
+    state.paused = true
+    fire('pause')
+    vi.advanceTimersByTime(30)
+    state.paused = false
+    fire('play')
+    vi.advanceTimersByTime(200)
+    expect(actions()).toEqual([])
+    fire('keydown')
+    state.paused = true
+    fire('pause')
+    vi.advanceTimersByTime(60)
+    expect(actions()).toMatchObject([{ action: 'pause' }])
+  })
+
+  it.each([false, true])(
+    'keeps the native pause frame through a delayed echo and later syncs, precise %s',
+    (precise) => {
+      const { fire, state, driver, goal, video, actions } = controls()
+      state.paused = false
+      driver.update({ ...goal, playing: true, precise, at: Date.now() })
+      const seek = vi.spyOn(video, 'currentTime', 'set')
+      fire('click')
+      state.paused = true
+      fire('pause')
+      vi.advanceTimersByTime(220)
+      expect(actions()).toMatchObject([{ action: 'pause', time: 10, anchorRev: 1 }])
+      const paused = { ...goal, precise, at: Date.now(), target: actions()[0]!.time, anchorRev: 2 }
+      driver.update(paused)
+      for (let i = 0; i < 16; i++) {
+        vi.advanceTimersByTime(250)
+        driver.tick()
+      }
+      driver.update({ ...paused, at: Date.now() })
+      expect(video.currentTime).toBe(10)
+      expect(seek).not.toHaveBeenCalled()
+      driver.update({ ...paused, playing: true, anchorRev: 3, at: Date.now() })
+      expect(state.paused).toBe(false)
+      expect(seek).not.toHaveBeenCalled()
+      expect(video.playbackRate).toBe(1)
+      expect(actions()).toHaveLength(1)
+    },
+  )
+
+  it.each([0, 25, 175])(
+    'keeps a quick pause when the earlier Play arrives %i ms later',
+    (delay) => {
+      const { state, driver, goal, video, fire, actions } = controls()
+      fire('keydown')
+      state.paused = false
+      fire('play')
+      vi.advanceTimersByTime(120)
+      expect(actions()).toMatchObject([{ action: 'play' }])
+      video.currentTime = 10.12
+      const seek = vi.spyOn(video, 'currentTime', 'set')
+      fire('keydown')
+      state.paused = true
+      // At 0, the room reply arrives after the click but before the media event.
+      if (delay) fire('pause')
+      vi.advanceTimersByTime(delay)
+      driver.update({ ...goal, playing: true, at: Date.now(), anchorRev: 2, target: 10.3 })
+      expect(video.play).not.toHaveBeenCalled()
+      if (!delay) fire('pause')
+      vi.advanceTimersByTime(60)
+      expect(actions()).toMatchObject([
+        { action: 'play' },
+        { action: 'pause', time: 10.12, anchorRev: 2 },
+      ])
+      driver.update({ ...goal, at: Date.now(), anchorRev: 3, target: 10.12 })
+      expect(video.play).not.toHaveBeenCalled()
+      expect(seek).not.toHaveBeenCalled()
+      expect(state.paused).toBe(true)
+    },
+  )
+
+  it.each(['lost', 'seek', 'lock'])('releases a pending reversal on %s', (reason) => {
+    const { state, driver, goal, video, fire, actions } = controls()
+    fire('keydown')
+    state.paused = false
+    fire('play')
+    vi.advanceTimersByTime(120)
+    fire('keydown')
+    state.paused = true
+    fire('pause')
+    vi.advanceTimersByTime(110)
+    if (reason === 'seek')
+      driver.update({ ...goal, seekRev: 2, anchorRev: 2, target: 44, at: Date.now() })
+    if (reason === 'lock')
+      driver.update({ ...goal, control: false, playing: true, anchorRev: 2, at: Date.now() })
+    vi.advanceTimersByTime(1100)
+    driver.tick()
+    expect(actions().map((r) => r.action)).toEqual(['play'])
+    if (reason === 'seek') expect(video.currentTime).toBe(44)
+    else if (reason === 'lost') {
+      // A timeout cannot block the controller from obeying the next command.
+      driver.update({ ...goal, playing: true, anchorRev: 2, at: Date.now() })
+    }
+    if (reason !== 'seek') expect(state.paused).toBe(false)
+  })
+
+  it('keeps a quick resume when the earlier Pause arrives after a second click', () => {
+    const { state, driver, goal, video, fire, actions } = controls()
+    state.paused = false
+    driver.update({ ...goal, playing: true, at: Date.now() })
+    fire('click')
+    state.paused = true
+    fire('pause')
+    vi.advanceTimersByTime(120)
+    fire('click')
+    state.paused = false
+    fire('play')
+    vi.advanceTimersByTime(175)
+    driver.update({ ...goal, anchorRev: 2, at: Date.now() })
+    expect(video.pause).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(60)
+    expect(actions().map((r) => r.action)).toEqual(['pause', 'play'])
+    driver.update({ ...goal, playing: true, anchorRev: 3, at: Date.now() })
+    expect(state.paused).toBe(false)
+  })
+
+  it('identifies the clock at the pause event even when the room changes speed before publication', () => {
+    const { state, driver, goal, fire, actions } = controls()
+    state.paused = false
+    driver.update({ ...goal, playing: true, at: Date.now() })
+    fire('keydown')
+    state.paused = true
+    fire('pause')
+    vi.advanceTimersByTime(25)
+    driver.update({ ...goal, anchorRev: 2, rate: 1.5, playing: true, at: Date.now() })
+    vi.advanceTimersByTime(35)
+    expect(actions()).toMatchObject([{ action: 'pause', time: 10, anchorRev: 1 }])
+  })
+
+  it('does not revive the preceding clock when two updates share a millisecond', () => {
+    const { state, driver, goal } = controls()
+    const at = Date.now()
+    driver.update({ ...goal, anchorRev: 3, playing: false, at })
+    driver.update({ ...goal, anchorRev: 2, playing: true, at })
+    expect(state.paused).toBe(true)
   })
 
   it.each(['click', 'keydown'])('keeps a simple %s responsive', (gesture) => {

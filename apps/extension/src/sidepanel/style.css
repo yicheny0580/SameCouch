@@ -334,6 +334,9 @@ header {
 .pick-mode {
   padding: 3px;
 }
+.pick-mode .quiet {
+  flex: 1;
+}
 .pick-mode button[aria-pressed='true'] {
   color: var(--ink);
   background: var(--paper);

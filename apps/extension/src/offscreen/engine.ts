@@ -117,6 +117,12 @@ async function panel({ roomId, intent }: PanelMessage) {
     output()
     return
   }
+  // Hover and keyboard focus only draw an outline on the page. They
+  // change neither the panel snapshot nor the room recovery checkpoint.
+  if (intent.action === 'highlight') {
+    if (roomId) await sessions.get(roomId)?.action(intent)
+    return
+  }
   error = undefined
   if (intent.action === 'create' || intent.action === 'join') {
     if (busy) return

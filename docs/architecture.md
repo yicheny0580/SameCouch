@@ -84,7 +84,9 @@ The room remembers the shared timeline. Each participant separately selects one 
 
 The [picker](../apps/extension/src/sidepanel/picker.tsx) lists accessible tab titles locally and asks for players on the expanded tab. A preview outlines one element briefly. Playback scores rank automatic choices. Manual rows keep discovery order. A known alternative on the same page cannot inherit control when the chosen player disappears.
 
-**Sync my copy** binds a player to the current clock. **Share current video** proposes a new timeline using the chosen player’s own time, duration, rate and play state. For a manual selection, the [selector](../apps/extension/src/offscreen/selection.ts) samples the chosen player again. The [session](../apps/extension/src/offscreen/session.ts) waits for the relay to order the change before binding it. A late seek for the previous episode cannot reach the destination.
+**Match room time** binds a player to the current clock. **Set room video** proposes a new timeline using the chosen player’s own time, duration, rate and play state. For a manual selection, the [selector](../apps/extension/src/offscreen/selection.ts) samples the chosen player again. The [session](../apps/extension/src/offscreen/session.ts) waits for the relay to order the change before binding it. A late seek for the previous episode cannot reach the destination.
+
+A page can reload at a different URL with the same video ID, as Bilibili does when choosing a locale. On a matching navigation, the router checks whether the selected document still answers. If it has gone away, the session looks for the same video again. A failed check for an earlier document cannot replace a newer selection.
 
 **Open and sync** is an explicit request tied to one room, one tab and one expected page. Chrome may withhold the address until the viewer clicks the toolbar icon. A different destination, expired request, newer selection or room change cancels the attempt. Switching focus never shares a video.
 

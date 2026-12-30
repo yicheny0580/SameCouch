@@ -29,6 +29,11 @@ test('switching tabs in Choose video keeps keyboard focus and Escape returns to 
       await expect.poll(() => tab.evaluate(() => document.visibilityState)).toBe('visible')
       await expect.poll(panel.pickerState).toMatchObject({ tabs: 2, players: 1, tabFocused: true })
     }
+    await panel.click('expanded-tab')
+    await expect
+      .poll(panel.pickerState)
+      .toMatchObject({ tabs: 2, players: 0, collapsedFocused: true })
+    await expect.poll(() => second.evaluate(() => document.visibilityState)).toBe('visible')
     await panel.escape()
     await expect.poll(panel.pickerState).toMatchObject({ tabs: 0, triggerFocused: true })
     await panel.click('play')

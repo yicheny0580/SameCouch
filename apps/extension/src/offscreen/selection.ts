@@ -269,15 +269,20 @@ export class Selection {
     if (this.scanTab !== undefined && this.mode !== 'recover') return
     if (!last || (this.current && this.current.tabId !== tabId)) return
     const oldPage = canonicalMediaId(last.page)
-    const sameDocument = id === oldPage
+    const sameMedia = id === oldPage
     const sameTab = tabId === last.tabId
     if (!this.current && Date.now() - this.lastLost > recoveryMs) return
-    if (!sameTab && (!sameDocument || this.pending)) return
-    if (!sameDocument && !successor(oldPage, id)) {
+    if (!sameTab && (!sameMedia || this.pending)) return
+    if (!sameMedia && !successor(oldPage, id)) {
       if (sameTab && this.current) this.lose()
       return
     }
-    if (this.current && sameDocument) return
+    if (this.current && sameMedia) {
+      // A locale redirect can replace the whole document while keeping
+      // the same episode. A history edit should leave the player alone.
+      this.effects.driver(this.current, { to: 'driver', type: 'observe' })
+      return
+    }
     if (this.pending && id === canonicalMediaId(this.pending.page)) return
     if (this.current) this.lose()
     this.scan(tabId, 'recover', id)

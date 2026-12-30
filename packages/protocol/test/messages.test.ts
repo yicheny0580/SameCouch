@@ -9,6 +9,23 @@ import {
 import { MAX_BODY_BYTES } from '../src/wire.js'
 
 describe('decrypted application messages', () => {
+  it('keeps a native pause position and its timeline revision together', () => {
+    const pause = { kind: 'pause', episode: 3 }
+    const frame = { anchorRev: 8, position: 32.125 }
+    expect(operationSchema.parse(pause)).toEqual(pause)
+    expect(operationSchema.parse({ ...pause, frame })).toEqual({ ...pause, frame })
+    for (const invalid of [
+      { position: 12 },
+      { anchorRev: 2 },
+      { ...frame, anchorRev: -1 },
+      { ...frame, anchorRev: 2.3 },
+      { ...frame, position: -1 },
+      { ...frame, position: Infinity },
+      { ...frame, position: 1e9 },
+    ])
+      expect(operationSchema.safeParse({ ...pause, frame: invalid }).success).toBe(false)
+  })
+
   it('keeps a full roster of different long proposals within a single encrypted snapshot', () => {
     const mediaUrl = 'https://media.example/' + 'a'.repeat(1170)
     const media = { mediaId: 'web:' + mediaUrl, mediaUrl, title: '劇'.repeat(160), duration: 300 }

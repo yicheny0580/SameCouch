@@ -35,7 +35,13 @@ When preparing a paused video at the start, request the first frame once even if
 
 A click can change the player’s `paused` value before Chromium delivers the corresponding media event. If the player matched the room before the gesture, the [driver](../apps/extension/src/content/driver.ts) gives the event up to 160 ms to arrive before correcting that change. A new room playback command takes effect immediately. A click alone cannot move the room.
 
-Once the trusted event arrives, a standalone Play waits 50 ms for a possible cancellation. The video is already moving on the viewer’s screen. Pause, seeks and combined actions keep the 160 ms settling interval so a temporary pause during a drag can resolve before anyone else sees it. See [D190–D192](decisions/08-video-selection.md#native-play-and-pause).
+Once the trusted event arrives, a standalone Play or Pause waits 50 ms for cancellation. A held slider keeps control until release. Seeks, speed changes and combined actions get 160 ms to settle. See [D190–D192](decisions/08-video-selection.md#native-play-and-pause) and [D201–D204](decisions/08-video-selection.md#keeping-a-paused-frame-still).
+
+A native pause sends the stopped position with the revision of the clock that was playing. The driver removes known stitched ads and the session subtracts the viewer’s offset. If a ready viewer stops at 121.015 s and the relay receives the action when the clock would read 121.460 s, everyone freezes the room at 121.015 s. The original player already matches the target. Other players retain their normal correction thresholds.
+
+The [room reducer](../packages/sync-core/src/room.ts) uses this position only for that running clock. After a newer seek, speed change or hold, a valid pause still stops playback on the newer timeline. An old episode or a locked guest cannot control it. A pause from the panel has no stopped frame, so the room computes its position at ordered receipt.
+
+A viewer can change their mind while the first action travels to the room. If you press Play and then quickly Pause, the old room snapshot can still say “paused.” The [driver](../apps/extension/src/content/driver.ts) keeps the second input during its existing 900 ms wait. The first reply cannot restart the player before it reports the pause. The same rule handles a quick resume. Replacing the player, losing control or a newer seek cancels the pending input. See [D209](decisions/08-video-selection.md#quick-play-and-pause).
 
 ## Ad and player changes
 

@@ -131,6 +131,11 @@ describe('trusted browser boundaries', () => {
     })
     expect(frameInput({}, event)).toBeUndefined()
     expect(frameInput(sender, { ...event, time: Infinity })).toBeUndefined()
+    expect(frameInput(sender, { ...event, action: 'pause', anchorRev: 8 })).toMatchObject({
+      message: { action: 'pause', anchorRev: 8 },
+    })
+    expect(frameInput(sender, { ...event, action: 'pause', anchorRev: -1 })).toBeUndefined()
+    expect(frameInput(sender, { ...event, action: 'pause' })).toBeUndefined()
     expect(frameInput(sender, { ...event, action: 'lock' })).toBeUndefined()
     expect(
       frameInput(sender, { to: 'sw', type: 'candidates', videos: Array(101).fill({}) }),
@@ -142,6 +147,24 @@ describe('trusted browser boundaries', () => {
     expect(sendMessage).toHaveBeenCalledExactlyOnceWith(3, message, { documentId: 'document' })
     await route({ to: 'router', type: 'discovery', action: 'release', tabId: 3 }, deliver)
     expect(sendMessage).toHaveBeenLastCalledWith(3, { to: 'driver', type: 'release' })
+  })
+  it('requests a rescan only when the selected document no longer answers', async () => {
+    const command = {
+      to: 'router',
+      type: 'driver',
+      source,
+      message: { to: 'driver', type: 'observe' },
+    } as const
+    await route(command, deliver)
+    expect(deliver).not.toHaveBeenCalled()
+    sendMessage.mockRejectedValueOnce(new Error('Document no longer exists'))
+    await route(command, deliver)
+    expect(deliver).toHaveBeenCalledExactlyOnceWith({
+      type: 'tab',
+      tabId: source.tabId,
+      event: 'scan',
+      documentId: source.documentId,
+    })
   })
   it('finds an embedded frame within a shadow root and requests only its origin', async () => {
     const root = document.body

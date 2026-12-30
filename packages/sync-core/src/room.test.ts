@@ -38,6 +38,41 @@ function twoViewers() {
   return { act, episode }
 }
 describe('ordered room behavior', () => {
+  it('freezes the reported frame despite delivery delay and resumes from that position', () => {
+    const { act, episode } = twoViewers()
+    const frame = { anchorRev: episode, position: 121.015 }
+    const paused = act('b', { kind: 'pause', episode, frame }, 2460)
+    expect(paused.intent).toBe(false)
+    expect(position(paused.anchor, 5000)).toBe(frame.position)
+    expect(paused.seekRev).toBe(episode)
+    const resumed = act('a', { kind: 'play', episode }, 6000)
+    expect(position(resumed.anchor, 7000)).toBeCloseTo(frame.position + 1, 5)
+  })
+
+  it('honors a delayed pause without undoing a newer seek or moving an already paused room', () => {
+    const { act, episode } = twoViewers()
+    const pause = { kind: 'pause', episode, frame: { anchorRev: episode, position: 121 } } as const
+    const sought = act('a', { kind: 'seek', episode, position: 67 }, 2100)
+    const paused = act('b', pause, 2175)
+    expect(paused.intent).toBe(false)
+    expect(position(paused.anchor, 3000)).toBeCloseTo(67.075, 5)
+    expect(paused.seekRev).toBe(sought.seekRev)
+    const again = act('a', { ...pause, frame: { anchorRev: paused.rev, position: 7 } }, 3400)
+    expect(again.anchor).toEqual(paused.anchor)
+  })
+
+  it('never accepts a pause position from a locked guest, a different episode or a player on hold', () => {
+    const { act, episode } = twoViewers()
+    const pause = { kind: 'pause', episode, frame: { anchorRev: episode, position: 5 } } as const
+    const locked = act('a', { kind: 'lock', enabled: true }, 1200)
+    expect(act('b', pause, 1300)).toBe(locked)
+    expect(act('a', { ...pause, episode: 0 }, 1350)).toBe(locked)
+    const held = act('a', { kind: 'presence', episode, state: 'buffering' }, 1500)
+    const paused = act('a', { ...pause, frame: { anchorRev: held.rev, position: 5 } }, 1700)
+    expect(paused.intent).toBe(false)
+    expect(position(paused.anchor, 2500)).toBe(120.5)
+  })
+
   it('expires abandoned invitations even when no one ever attached a player', () => {
     const r = reduceRoom(
       initialRoom(),

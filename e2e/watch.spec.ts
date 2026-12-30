@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
 import { baseURL } from './chromium'
-import { movie, openPanel, expectTogether, position, test } from './friends'
+import { movie, openPanel, expectTogether, position, test, trackPause } from './friends'
 
 test('two profiles play, recover blocked autoplay and keep the latest seek across refresh', async ({
   pair,
@@ -50,6 +50,97 @@ test('a sync check between a guest click and its media event preserves play and 
     await expect(sam.video).toHaveJSProperty('paused', action === 'pause')
     if (action === 'play') await expectTogether(mia, sam)
   }
+})
+
+test('a native pause stays on its frame through the room echo until a friend seeks', async ({
+  pair,
+}) => {
+  const { mia, sam } = await pair('/basic')
+  await sam.panel.getByText('Player settings').click()
+  const help = sam.panel.getByRole('button', { name: 'About tighter sync' })
+  const note = sam.panel.getByText(/Leave it off for steadier playback/)
+  await help.press('Enter')
+  await expect(note).toBeVisible()
+  await expect(sam.panel.getByTestId('precise')).toHaveAttribute('aria-checked', 'false')
+  await help.press('Escape')
+  await expect(note).toBeHidden()
+  await expect(help).toBeFocused()
+  await sam.panel.getByTestId('precise').click()
+  await expect(sam.panel.getByTestId('precise')).toHaveAttribute('aria-checked', 'true')
+  await mia.panel.getByTestId('play').click()
+  await expectTogether(mia, sam)
+  const checkPause = await trackPause(sam.video)
+  await sam.page.getByTestId('fixture-pause').click()
+  await expect(mia.video).toHaveJSProperty('paused', true)
+  await expect(sam.panel.getByTestId('play')).toBeVisible()
+  // Include a full driver refresh while stopped, not just the first playback tick.
+  await sam.page.waitForTimeout(3700)
+  const frame = await checkPause()
+  for (const { panel } of [mia, sam]) {
+    // The range input rounds the room clock to the nearest tenth of a second.
+    const roomTime = Number(await panel.getByTestId('seek').inputValue())
+    expect(Math.abs(roomTime - frame)).toBeLessThanOrEqual(0.051)
+  }
+  await mia.page.getByTestId('fixture-seek').click()
+  await expect.poll(() => position(sam.video)).toBeCloseTo(74, 1)
+  await expect(sam.video).toHaveJSProperty('paused', true)
+  await sam.page.getByTestId('fixture-play').click()
+  await expectTogether(mia, sam)
+})
+
+test('a delayed Play reply cannot undo the guest’s next Pause', async ({ pair }) => {
+  const { mia, sam } = await pair('/basic')
+  const worker = sam.page.context().serviceWorkers()[0]!
+  // Gate just the reply to the local player in this temporary guest profile.
+  // Both clicks, the ordered room operations and the two decoders stay real.
+  const gate = await worker.evaluateHandle(() => {
+    const send = chrome.tabs.sendMessage
+    let held = false
+    let unblock!: () => void
+    const promise = new Promise<void>((resolve) => {
+      unblock = resolve
+    })
+    const delayed = new Proxy(send, {
+      apply(target, receiver, args) {
+        const message = args[1]
+        if (message?.to === 'driver' && message.type === 'sync' && message.playing) {
+          held = true
+          return promise.then(() => Reflect.apply(target, receiver, args))
+        }
+        return Reflect.apply(target, receiver, args)
+      },
+    })
+    if (!Reflect.set(chrome.tabs, 'sendMessage', delayed))
+      throw new Error('Cannot delay the test reply')
+    return {
+      held: () => held,
+      release: () => {
+        Reflect.set(chrome.tabs, 'sendMessage', send)
+        unblock()
+      },
+    }
+  })
+  const checkPause = await trackPause(sam.video)
+  try {
+    await sam.page.getByTestId('fixture-play').click()
+    await expect
+      .poll(() => gate.evaluate((g) => g.held()), { intervals: [10, 15, 30], timeout: 2300 })
+      .toBe(true)
+    await sam.page.getByTestId('fixture-pause').click()
+    await expect(sam.video).toHaveJSProperty('paused', true)
+    // Beyond either input settling window but inside the 900 ms reply window.
+    await sam.page.waitForTimeout(185)
+  } finally {
+    await gate.evaluate((g) => g.release())
+    await gate.dispose()
+  }
+  await expect(mia.panel.getByTestId('play')).toBeVisible({ timeout: 3000 })
+  await expect(mia.video).toHaveJSProperty('paused', true)
+  await sam.page.waitForTimeout(1200)
+  const frame = await checkPause()
+  expect(
+    Math.abs(Number(await mia.panel.getByTestId('seek').inputValue()) - frame),
+  ).toBeLessThanOrEqual(0.051)
 })
 
 test('cross-host player, page CSP and explicit handoff survive frame and tab replacement', async ({

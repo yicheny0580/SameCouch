@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Check, Minus, Pause, Play, Plus, RotateCcw, RotateCw, X } from 'lucide-react'
+import { useEffect, useId, useState } from 'react'
+import { Check, Info, Minus, Pause, Play, Plus, RotateCcw, RotateCw, X } from 'lucide-react'
 import { active, canControl, holds } from '@samecouch/sync-core/room'
 import { hasOtherPlayer } from './source'
 import { formatTime, requestHost } from './api'
@@ -167,6 +167,43 @@ function Playback({ session: s, run }: Controls) {
   )
 }
 
+function Precision({ session: s, run }: Controls) {
+  const id = useId()
+  const [expanded, show] = useState(false)
+  const hint = 'Your player speeds up or slows down more often to correct smaller timing gaps.'
+  return (
+    <div
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') show(false)
+      }}
+    >
+      <div className="flex items-center gap-1">
+        <button
+          className="icon -ml-1"
+          aria-label="About tighter sync"
+          aria-controls={id}
+          aria-expanded={expanded}
+          title={expanded ? undefined : hint}
+          onClick={() => show(!expanded)}
+        >
+          <Info size={15} />
+        </button>
+        <Switch
+          testId="precise"
+          on={s.precise}
+          onChange={() => run({ action: 'precise', on: !s.precise })}
+          hint={hint}
+        >
+          Tighter sync
+        </Switch>
+      </div>
+      <p className="hint mb-2" id={id} hidden={!expanded}>
+        {hint} Leave it off for steadier playback.
+      </p>
+    </div>
+  )
+}
+
 export function Settings({ session: s, run }: Controls) {
   const [permission, setPermission] = useState('')
   const online = s.connection === 'online'
@@ -223,14 +260,7 @@ export function Settings({ session: s, run }: Controls) {
       {s.selected && (
         <details className="advanced">
           <summary>Player settings</summary>
-          <Switch
-            testId="precise"
-            on={s.precise}
-            onChange={() => run({ action: 'precise', on: !s.precise })}
-            hint="Correct smaller timing differences with more speed adjustments"
-          >
-            Tighter sync
-          </Switch>
+          <Precision session={s} run={run} />
           {host && (
             <button className="link" onClick={() => void allow()}>
               Allow site access on {host.hostname}

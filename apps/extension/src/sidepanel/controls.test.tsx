@@ -21,6 +21,22 @@ const media = {
   title: 'Episode 1',
   duration: 1200,
 }
+function attachedPlayer(): NonNullable<SessionView['selected']> {
+  return {
+    ...media,
+    label: 'My cut',
+    page: media.mediaUrl,
+    generation: 4,
+    tabId: 3,
+    frameId: 0,
+    documentId: 'doc',
+    videoId: 'movie',
+    time: 57,
+    paused: true,
+    rate: 1,
+    score: 5,
+  }
+}
 function sample(): SessionView {
   return {
     id: 'r',
@@ -65,7 +81,7 @@ function sample(): SessionView {
 }
 
 beforeEach(() => {
-  tabs.mockResolvedValue([{ id: 10, url: media.mediaUrl }])
+  tabs.mockResolvedValue([{ id: 10, index: 0, url: media.mediaUrl }])
   vi.stubGlobal('SAMECOUCH_LOCAL', false)
   vi.stubGlobal('SAMECOUCH_JOIN', 'https://join.watch')
   vi.stubGlobal('chrome', {
@@ -73,6 +89,7 @@ beforeEach(() => {
     permissions: { request },
     tabs: {
       query: tabs,
+      update: vi.fn().mockResolvedValue({}),
       onActivated: { addListener: vi.fn(), removeListener: vi.fn() },
       onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
       onRemoved: { addListener: vi.fn(), removeListener: vi.fn() },
@@ -87,6 +104,81 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 describe('panel controls', () => {
+  it('collapses an automatic choice without switching tabs, losing the picker or choosing a video', async () => {
+    const s = sample()
+    s.picking = true
+    s.scanTab = 10
+    s.searching = true
+    tabs.mockResolvedValue([{ id: 10, title: 'Two videos', url: media.mediaUrl, index: 1 }])
+    const view = render(<Attachment session={s} run={run} />)
+    const tab = await screen.findByRole('button', { name: /Two videos/, expanded: true })
+    tab.focus()
+    fireEvent.click(tab)
+    expect(chrome.tabs.update).not.toHaveBeenCalled()
+    expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'cancel-scan' })
+    view.rerender(<Attachment session={sample()} run={run} />)
+    expect(screen.getByRole('button', { name: /Two videos/, expanded: false })).toBe(tab)
+    expect(document.activeElement).toBe(tab)
+    expect(screen.queryByText(/Looking for videos/)).toBeNull()
+    expect(screen.queryByRole('group', { name: 'Use selection' })).toBeNull()
+    fireEvent.click(tab)
+    expect(chrome.tabs.update).toHaveBeenCalledExactlyOnceWith(10, { active: true })
+    expect(run).toHaveBeenLastCalledWith({ action: 'pick', tabId: 10, page: media.mediaId })
+  })
+
+  it('explains which clock changes before selecting a player and keeps the choice local', async () => {
+    const s = sample()
+    s.picking = true
+    s.scanTab = 10
+    s.candidates = [{ ...attachedPlayer(), tabId: 10 }]
+    render(<Attachment session={s} run={run} />)
+    const room = await screen.findByRole('button', { name: 'Set room video', pressed: true })
+    expect(screen.getByText(/title, link and position/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Match room time' }))
+    expect(room.getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByText(/Only your player/)).toBeTruthy()
+    expect(screen.queryByText(/title, link and position/)).toBeNull()
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('omits choices that do nothing for the only attached player but lets a host share a different cut', async () => {
+    const s = sample()
+    s.picking = true
+    s.scanTab = 10
+    const player = { ...attachedPlayer(), tabId: 10 }
+    s.selected = player
+    s.candidates = [player]
+    const view = render(<Attachment session={s} run={run} />)
+    await screen.findByRole('button', { name: /Video 1/ })
+    expect(screen.queryByRole('group', { name: 'Use selection' })).toBeNull()
+    expect(screen.queryByText(/title, link and position/)).toBeNull()
+    const copy = { ...player, mediaId: 'yt:zyxwvutsrqp' }
+    view.rerender(<Attachment session={{ ...s, selected: copy, candidates: [copy] }} run={run} />)
+    expect(screen.getByRole('button', { name: 'Set room video' })).toBeTruthy()
+  })
+
+  it('explains tighter sync without changing playback or enabling it', () => {
+    const s = sample()
+    s.selected = attachedPlayer()
+    render(<Settings session={s} run={run} />)
+    fireEvent.click(screen.getByText('Player settings'))
+    const help = screen.getByRole('button', { name: 'About tighter sync', expanded: false })
+    const toggle = screen.getByRole('switch', { name: 'Tighter sync', checked: false })
+    help.focus()
+    fireEvent.click(help)
+    expect(help.getAttribute('aria-expanded')).toBe('true')
+    const note = document.getElementById(help.getAttribute('aria-controls')!)
+    expect(note?.textContent).toMatch(/speed/i)
+    expect(note?.textContent).toMatch(/steadier/i)
+    expect(note?.hidden).toBe(false)
+    fireEvent.keyDown(help, { key: 'Escape' })
+    expect(help.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(help)
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.click(toggle)
+    expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'precise', on: true })
+  })
+
   it.each(['ready', 'missing', 'away'] as const)(
     'promotes a new share for the host while browsing (%s)',
     async (presence) => {
@@ -212,6 +304,7 @@ describe('panel controls', () => {
       share: true,
       change: vi.fn(),
       close: vi.fn(),
+      collapse: vi.fn(),
       canSwitch: false,
     }
     const view = render(<Picker {...props} />)
@@ -220,7 +313,7 @@ describe('panel controls', () => {
     expect(screen.queryByText('New site')).toBeNull()
 
     tabs.mockResolvedValue([first, second])
-    view.rerender(<Picker {...props} activePage={second.url} />)
+    view.rerender(<Picker {...props} activeTab={{ tabId: second.id, page: second.url }} />)
     await screen.findByText('New site')
     expect(document.activeElement).toBe(original)
     expect(run).not.toHaveBeenCalled()
@@ -356,20 +449,7 @@ describe('panel controls', () => {
 
   it('edits the displayed offset without submitting intermediate, invalid or stale values', () => {
     const s = sample()
-    s.selected = {
-      ...media,
-      label: 'My cut',
-      page: media.mediaUrl,
-      generation: 4,
-      tabId: 3,
-      frameId: 0,
-      documentId: 'doc',
-      videoId: 'movie',
-      time: 57,
-      paused: true,
-      rate: 1,
-      score: 5,
-    }
+    s.selected = attachedPlayer()
     s.offset = 15.4
     const ui = render(<Alignment session={s} run={run} />)
     fireEvent.click(screen.getByTestId('offset'))

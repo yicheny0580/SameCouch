@@ -208,6 +208,15 @@ export function reduceRoom(previous: Room, event: Operation, stamp: Stamp): Room
     case 'pause':
       if (!anchor) return previous
       room.intent = event.kind === 'play'
+      // The player stopped before this command reached the relay. Use its
+      // content time, unless a newer command or hold already moved the clock.
+      if (
+        event.kind === 'pause' &&
+        anchor.playing &&
+        self?.state === 'ready' &&
+        event.frame?.anchorRev === anchor.rev
+      )
+        target = event.frame.position
       break
     case 'seek':
     case 'skip':

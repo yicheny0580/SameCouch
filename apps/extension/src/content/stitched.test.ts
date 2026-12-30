@@ -82,6 +82,7 @@ function waitingPlayer(rate = 1) {
   const goal: DriverSync = {
     to: 'driver',
     type: 'sync',
+    anchorRev: 1,
     videoId: 'watch',
     generation: 1,
     episode: 1,

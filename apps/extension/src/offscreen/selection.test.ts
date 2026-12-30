@@ -56,6 +56,17 @@ afterEach(() => {
 })
 
 describe('player discovery and consent', () => {
+  it('checks the selected document when a page finishes loading at the same media ID', () => {
+    const { selection, attach, effects } = setup()
+    const current = attach()
+    effects.inject.mockClear()
+    selection.page(top.tabId, 'visible', episode + '?lang=en')
+    expect(effects.driver).toHaveBeenLastCalledWith(current, { to: 'driver', type: 'observe' })
+    expect(effects.inject).not.toHaveBeenCalled()
+    expect(selection.current).toBe(current)
+    expect(effects.lost).not.toHaveBeenCalled()
+  })
+
   it('re-reads a playing video at selection time and refuses to share a vanished choice', () => {
     const { selection, report, effects } = setup()
     selection.scan(top.tabId, 'pick')

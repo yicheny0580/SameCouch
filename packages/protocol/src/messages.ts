@@ -101,7 +101,12 @@ export const operationSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('lock'), enabled: z.boolean() }),
   z.object({ kind: z.literal('couch'), enabled: z.boolean() }),
   z.object({ kind: z.literal('play'), ...episode }),
-  z.object({ kind: z.literal('pause'), ...episode }),
+  z.object({
+    kind: z.literal('pause'),
+    ...episode,
+    // A click in the video has a stopped frame. A panel command has only the room clock.
+    frame: z.object({ anchorRev: seq, position: seconds }).optional(),
+  }),
   z.object({ kind: z.literal('continue'), ...episode }),
   z.object({ kind: z.literal('seek'), ...episode, position: seconds }),
   z.object({ kind: z.literal('skip'), ...episode, delta: z.literal([-10, 10]) }),

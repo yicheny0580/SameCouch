@@ -96,6 +96,8 @@ export type Input =
       tabId: number
       event: 'reloading' | 'closed' | 'visible' | 'discarded' | 'scan'
       page?: string
+      /** A failed liveness check applies only to the document we queried. */
+      documentId?: string
     }
   | {
       type: 'permission'

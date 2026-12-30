@@ -3,13 +3,12 @@ import type { Credentials, RoomOptions } from '@samecouch/protocol'
 import type * as Protocol from '@samecouch/protocol'
 import type { Operation, Payload } from '@samecouch/protocol/messages'
 import { EMPTY_ROOM_MS } from '@samecouch/sync-core/room'
-import { keyFor, type Player, type RouterMessage } from '../shared'
+import { keyFor, type Input, type Output, type Player, type RouterMessage } from '../shared'
 import type { Report } from '../types'
 import { Session } from './session'
 
 vi.hoisted(() => {
   vi.stubGlobal('SAMECOUCH_RELAY', 'ws://localhost:8787')
-  vi.stubGlobal('SAMECOUCH_JOIN', 'http://localhost:4173')
 })
 vi.mock('@samecouch/protocol', async (original) => ({
   ...(await original<typeof Protocol>()),
@@ -95,10 +94,14 @@ class Connection {
   }
 }
 beforeEach(() => {
+  vi.stubGlobal('SAMECOUCH_JOIN', 'http://localhost:4173')
   vi.useFakeTimers()
   vi.setSystemTime(1800000000000)
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
 function simulated(session: Session): Connection {
   const client: unknown = session.transport.client
   if (!(client instanceof Connection)) throw new Error('Expected a simulated connection')
@@ -331,6 +334,56 @@ describe('following explicit host shares', () => {
 })
 
 describe('room-to-player coordination', () => {
+  it('sends only the local outline command for a picker preview', async () => {
+    const { session } = setup()
+    const send = vi.fn<(value: Output) => void>()
+    vi.stubGlobal('postMessage', send)
+    vi.stubGlobal('onmessage', null)
+    await import('./engine')
+    const receive: ((event: MessageEvent<Input>) => void) | null = globalThis.onmessage
+    const relay = (data: Input) => receive?.(new MessageEvent('message', { data }))
+    relay({ type: 'restore', sessions: [session.save()] })
+    const panel = { to: 'sw', type: 'panel', roomId: session.id } as const
+    relay({ ...panel, intent: { action: 'pick', tabId: video.tabId } })
+    relay({
+      type: 'frame',
+      source: video,
+      tab: { tabId: video.tabId, page, title: 'First' },
+      message: { to: 'sw', type: 'candidates', videos: [video] },
+    })
+    await vi.advanceTimersByTimeAsync(120)
+    send.mockClear()
+    relay({ ...panel, intent: { action: 'highlight', player: keyFor(video) } })
+    await vi.advanceTimersByTimeAsync(120)
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        type: 'driver',
+        message: { to: 'driver', type: 'highlight', videoId: video.videoId },
+      }),
+    )
+  })
+
+  it('ignores a failed document check after selecting a replacement', () => {
+    const { session, route } = setup()
+    const scan = {
+      type: 'tab',
+      event: 'scan',
+      tabId: video.tabId,
+      documentId: video.documentId,
+    } as const
+    session.handle(scan)
+    expect(route).toHaveBeenLastCalledWith({
+      to: 'router',
+      type: 'inject',
+      tabId: video.tabId,
+      roomId: session.id,
+    })
+    session.selection.bind({ ...video, documentId: 'fresh' })
+    route.mockClear()
+    session.handle(scan)
+    expect(route).not.toHaveBeenCalled()
+  })
+
   it('does not restart the two-second grace or thirty-second wait when the host previews and refreshes', () => {
     const { session, peer, tick, episode } = setup()
     peer()
@@ -564,6 +617,31 @@ describe('room-to-player coordination', () => {
       expect.objectContaining({
         source: expect.objectContaining(source),
         message: expect.objectContaining({ type: 'sync', target: 3, playing: false }),
+      }),
+    )
+  })
+
+  it('subtracts the local offset from a native pause and restores it on the ordered reply', async () => {
+    const { session, route, episode, report } = setup()
+    const anchorRev = session.room.anchor!.rev
+    await session.action({ action: 'offset', value: 15 })
+    expect(route).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        message: expect.objectContaining({ type: 'sync', anchorRev, playing: true, target: 55 }),
+      }),
+    )
+    report({ action: 'pause', time: 55.219, anchorRev })
+    expect(wire.sent.at(-1)).toEqual({
+      kind: 'pause',
+      episode,
+      frame: { anchorRev, position: 55.219 - 15 },
+    })
+    vi.advanceTimersByTime(440)
+    wire.acknowledge()
+    expect(session.view().current).toBeCloseTo(40.219, 5)
+    expect(route).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        message: expect.objectContaining({ type: 'sync', playing: false, target: 55.219 }),
       }),
     )
   })
