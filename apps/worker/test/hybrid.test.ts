@@ -97,6 +97,44 @@ it('rejects an uninvited account and a bad Google proof without minting a sessio
   ).toBeNull()
 })
 
+it('keeps a fixed 180-day deadline in the browser and D1, capped by membership expiry', async () => {
+  const { db, login, socket } = await hybrid()
+  const day = 86_400_000
+  const shorter = Date.now() + 3 * day
+  await db
+    .prepare(
+      "INSERT INTO members (id, email, status, created_at, expires_at) VALUES (?, ?, 'invited', ?, ?)",
+    )
+    .bind(randomUUID(), viewer.email, Date.now(), shorter)
+    .run()
+  for (const account of [host, viewer]) {
+    const response = await login(account)
+    const session = signedIn(response)
+    const maxAge = response.headers
+      .getSetCookie()
+      .find((value) => value.startsWith('__Host-sc-session='))
+      ?.match(/Max-Age=(\d+)/)?.[1]
+    const row = () =>
+      db
+        .prepare(
+          'SELECT issued_at, sessions.expires_at FROM sessions JOIN members ON members.id = member_id WHERE email = ?',
+        )
+        .bind(account.email)
+        .first<{ issued_at: number; expires_at: number }>()
+    const issued = await row()
+    if (!issued) throw new Error('Missing member session')
+    const deadline = account === viewer ? shorter : issued.issued_at + 180 * day
+    expect(issued.expires_at).toBe(deadline)
+    expect(Number(maxAge)).toBe(Math.ceil((deadline - issued.issued_at) / 1000))
+    await db
+      .prepare('UPDATE members SET expires_at = NULL WHERE email = ?')
+      .bind(account.email)
+      .run()
+    await open(await socket(probe, session), 'ready')
+    expect(await row()).toEqual(issued)
+  }
+})
+
 it('logs the owner in once per code and gates the account, room and pairing sockets', async () => {
   const { begin, request, socket, db } = await hybrid()
   const finish = await begin(host)
@@ -116,6 +154,7 @@ it('logs the owner in once per code and gates the account, room and pairing sock
   expect(page.includes(token)).toBe(false)
   expect(page).toContain('href="/admin"')
   expect(page).toContain('action="/account/logout"')
+  expect(page).not.toContain('toolbar')
   expect((await socket(probe, session, otherSite)).status).toBe(403)
   expect((await socket(probe, session + '; ' + session)).status).toBe(403)
   await open(await socket(probe, session), 'ready')

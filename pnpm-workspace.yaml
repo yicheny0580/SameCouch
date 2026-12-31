@@ -10,3 +10,7 @@ allowBuilds:
   workerd: true
   sharp: true
   unrs-resolver: true
+
+# Remove when Miniflare no longer pins the vulnerable ws release.
+overrides:
+  'miniflare>ws@8.23.1': 8.23.4

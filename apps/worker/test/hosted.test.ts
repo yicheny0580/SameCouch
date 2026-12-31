@@ -75,7 +75,9 @@ it('admits the verified owner through the hosted Worker and actual Durable Objec
   const mf = hosted(member)
   const result = await mf.dispatchFetch(site + '/v1/sign-in', { headers })
   expect(result.status).toBe(200)
-  expect(await result.text()).toContain('Signed in to SameCouch')
+  const page = await result.text()
+  expect(page).toContain('Signed in to SameCouch')
+  expect(page).not.toContain('toolbar')
   async function open(path: string, kind: string) {
     const result = await mf.dispatchFetch(site + path, {
       headers: { ...headers, Origin: origin, Upgrade: 'websocket' },

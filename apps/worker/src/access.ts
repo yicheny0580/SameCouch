@@ -106,7 +106,7 @@ export function signedIn(listing: string) {
   return new Response(
     '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>SameCouch</title><style>body{font:16px/1.5 system-ui;color:#202523;max-width:30rem;margin:15vh auto;padding:1.5rem}h1{font-size:1.3rem}a{color:inherit}</style>' +
-      '<main><h1>Signed in to SameCouch</h1><p>Return to your video and open SameCouch in the toolbar.</p>' +
+      '<main><h1>Signed in to SameCouch</h1><p>Return to your video or room invitation.</p>' +
       '<a href="https://chromewebstore.google.com/detail/' +
       listing +
       '">Install for Chrome</a></main></html>',

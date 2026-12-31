@@ -98,7 +98,7 @@ export function accountPage(member?: { listing: string; owner: boolean }) {
   const manage = member.owner ? '<a href="/admin">Members</a>' : ''
   return page(
     'Signed in to SameCouch',
-    `<p>Return to your video and open SameCouch in the toolbar.</p>
+    `<p>Return to your video or room invitation.</p>
       <nav><a href="https://chromewebstore.google.com/detail/` +
       member.listing +
       '">Install for Chrome</a>' +

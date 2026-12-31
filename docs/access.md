@@ -10,7 +10,9 @@ Anyone can [download the extension](release.md#install-the-github-release). Host
 2. In the Chrome profile where you installed SameCouch, choose **Sign in** and select that account. The first successful sign-in links your invitation to your Google account ID. If you see **Invitation required**, check the account and ask the owner to confirm the invitation.
 3. Return to your video and open SameCouch. If you started with a room invitation, return to its tab and choose **Join room**.
 
-A profile stays signed in for up to 24 hours, subject to membership expiry or revocation. You can join more rooms in that time. Sign in separately on another profile. **Sign out** on the [relay account page](#find-the-dashboard) ends the current profile's session. **Leave room** only leaves that room.
+Each sign-in lasts up to 180 days in that Chrome profile. Opening another room does not extend it. An earlier membership expiry, revocation or clearing the site's cookies can end it sooner. A session issued under the old one-day limit keeps its original deadline until you sign in again.
+
+On a shared computer, choose **Sign out** on the [relay account page](#find-the-dashboard) when you finish. **Leave room** only leaves that room. The owner dashboard has its own Cloudflare Access sign-in.
 
 ## Find the dashboard
 

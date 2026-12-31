@@ -47,6 +47,8 @@ export async function login(
   previous?: string,
 ) {
   const now = Date.now()
+  // A new sign-in sets a fixed deadline. A membership can only shorten it.
+  const deadline = now + 180 * day
   const { email, subject } = viewer
   const token = randomToken(32)
   const id = crypto.randomUUID()
@@ -107,7 +109,7 @@ export async function login(
       WHERE email = ? AND google_sub = ? AND status = 'active'
       AND (expires_at IS NULL OR expires_at > ?)`,
       )
-      .bind(id, await digest(token), now, now + day, now + day, email, subject, now),
+      .bind(id, await digest(token), now, deadline, deadline, email, subject, now),
     db
       .prepare(
         `UPDATE members SET last_login = ? WHERE id =

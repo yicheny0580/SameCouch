@@ -74,6 +74,11 @@ async function signIn(profile: BrowserContext, { request, google }: Runtime, lin
   }
   await expect(page.getByRole('heading', { name: 'Signed in to SameCouch' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Members' })).toHaveCount(0)
+  // Check what Chromium retained without exposing the credential in failures.
+  const expires = (await profile.cookies(site)).find((c) => c.name === '__Host-sc-session')?.expires
+  const remaining = (expires ?? 0) - Date.now() / 1000
+  expect(remaining).toBeGreaterThan(180 * 86_400 - 60)
+  expect(remaining).toBeLessThanOrEqual(180 * 86_400 + 1)
   await page.close()
 }
 

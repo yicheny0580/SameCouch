@@ -10,7 +10,7 @@ Use Chrome 126 or newer on a computer. Everyone needs a playable copy of the vid
 2. If the owner shared an available unlisted Chrome Web Store listing, install from that link. Otherwise [install the public release ZIP](release.md#install-the-github-release). Use one copy of the extension in each profile.
 3. On the **video tab**, open SameCouch from the Chrome toolbar. Choose **Sign in** if prompted. Select the Google account the owner invited, then return to the video. Use **Check again** if the panel still asks you to sign in.
 
-A sign-in lasts up to 24 hours across rooms. A room link contains the key to that room. Send it directly to the people you trust.
+You stay signed in for up to 180 days across rooms in this Chrome profile. [Sign out](access.md#sign-in) when you finish on a shared computer. A room link contains the key to that room. Send it directly to the people you trust.
 
 ## Start a room
 

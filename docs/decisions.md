@@ -72,6 +72,11 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D222–D225](decisions/09-slow-playback.md#reload-during-first-share) cover the same video reloading before the first attachment, the limits on retrying and the cases that still require a choice.
 
+## Signing in and starting a room
+
+[D226–D228](decisions/10-room-start.md#member-sessions) cover session limits and sign-in confirmation.
+[D229](decisions/10-room-start.md#worker-verification) covers the simulator dependency patch.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.

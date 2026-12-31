@@ -23,7 +23,7 @@ pnpm audit:deps
 | Hosted service   | Deployed assets and redirects, followed separately by a real sign-in and playback    | [Production checks](operations.md#verify-a-deployment)                                         |
 | Store            | Installation from the listing and update of an already installed version             | [Publisher checklist](store.md#after-approval)                                                 |
 
-The [two-profile membership test](../e2e/membership.spec.ts) runs in the browser job. It starts a disposable workerd instance, applies the D1 migrations, simulates the Access identity and Google code exchange, and pins the loopback TLS certificate only in the two test profiles. A synthetic reviewer claims one link, signs in again, joins a room, shares a seek and signs out of just one profile. On a new site the guest's player stays at zero until the toolbar grant, then catches up without a separate attach action.
+The [two-profile membership test](../e2e/membership.spec.ts) runs in the browser job. It starts a disposable workerd instance, applies the D1 migrations, simulates the Access identity and Google code exchange, and pins the loopback TLS certificate only in the two test profiles. A synthetic reviewer claims one link, signs in again, joins a room, shares a seek and signs out of just one profile. Both browsers check the actual session cookie deadline. The [Worker test](../apps/worker/test/hybrid.test.ts) checks the 180-day ceiling, shorter membership and fixed server deadline. On a new site the guest's player stays at zero until the toolbar grant, then catches up without a separate attach action.
 
 ### Reproduce a tab or playback report
 
