@@ -29,6 +29,8 @@ The [membership tests](../e2e/membership.spec.ts) run on the second browser runn
 
 In the two-profile test, a synthetic reviewer claims one link, signs in again, joins a room, shares a seek and signs out of just one profile. Both browsers check the actual session cookie deadline. The [Worker test](../apps/worker/test/hybrid.test.ts) checks the 180-day ceiling, shorter membership and fixed server deadline. On a new site the guest's player stays at zero until the toolbar grant, then catches up without a separate attach action.
 
+For repeated sign-in checks run `pnpm test:e2e membership.spec.ts permissions.spec.ts`. Four visits to the start screen in one profile share a single `/v1/session` probe. The test ages the stored timestamp directly. Returning to a connected room and choosing **Exit SameCouch** should leave the count unchanged. The next start screen must check again. Separate cases revoke a session with the start screen open and reject a landing-page invitation with a recent timestamp. The latter must keep its fragment for retry. A malformed pairing code stays local. After session revocation, a correctly formatted code should fail and reveal **Sign in**. [Unit tests](../apps/extension/src/background/access.test.ts) use a simulated clock for the exact expiry boundary.
+
 ### Playback footprint
 
 Run `pnpm test:soak -g footprint` for the [short comparison](../e2e/footprint.ts). It also runs in [Extended playback](../.github/workflows/playback.yml). The same local video plays for ten measured seconds in each of two fresh Chrome profiles, one at a time. Both have the extension installed. The second starts a room and closes its panel before playback. Repeat on an otherwise quiet machine if the readings differ.

@@ -106,6 +106,10 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D261–D270](decisions/17-room-lifetime.md) cover exit, the last-minute warning, room activity, bounded retries and the playback comparison.
 
+## Reopening the side panel
+
+[D271–D276](decisions/18-panel-access.md) cover when to check sign-in, how long to reuse a success and how to verify the request count.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.

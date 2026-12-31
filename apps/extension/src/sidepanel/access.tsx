@@ -6,6 +6,19 @@ declare const SAMECOUCH_LOCAL: boolean
 
 type Status = 'checking' | 'ready' | 'required' | 'offline'
 
+function Progress() {
+  const [visible, show] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => show(true), 300)
+    return () => clearTimeout(timer)
+  }, [])
+  return visible ? (
+    <p className="hint" role="status">
+      Checking access…
+    </p>
+  ) : null
+}
+
 // Keep the account page available for sign-out. Don't move a viewer who has
 // switched tabs or windows, or reopen a video they closed during sign-in.
 async function returnToSource(login: number, from: number) {
@@ -25,7 +38,7 @@ export function Access({
   reconnecting?: boolean
 }) {
   const [status, setStatus] = useState<Status>(SAMECOUCH_LOCAL ? 'ready' : 'checking')
-  const [login, setLogin] = useState<number>()
+  const login = useRef<number | undefined>(undefined)
   const sourceTab = useRef<number | undefined>(undefined)
   const probing = useRef<Promise<void> | undefined>(undefined)
   const [attempt, retry] = useState(0)
@@ -35,15 +48,21 @@ export function Access({
     let active = true
     const check = () => retry((n) => n + 1)
     const updated = (id: number, changes: chrome.tabs.OnUpdatedInfo) => {
-      if (id === login && changes.status === 'complete') check()
+      if (id === login.current && changes.status === 'complete') check()
     }
     const closed = (id: number) => {
-      if (id === login) {
+      if (id === login.current) {
+        login.current = undefined
+        if (sourceTab.current === undefined) return
         sourceTab.current = undefined
-        setLogin(undefined)
         check()
       }
     }
+    const changed = (changes: Record<string, chrome.storage.StorageChange>) => {
+      if (changes.accessCheckedAt && changes.accessCheckedAt.newValue === undefined)
+        setStatus(navigator.onLine ? 'required' : 'offline')
+    }
+    chrome.storage.session.onChanged.addListener(changed)
     window.addEventListener('online', check)
     chrome.tabs.onUpdated.addListener(updated)
     chrome.tabs.onRemoved.addListener(closed)
@@ -53,11 +72,17 @@ export function Access({
       await probing.current
       if (!active) return
       try {
-        const ok: unknown = await chrome.runtime.sendMessage({ to: 'sw', type: 'access' })
-        if (active && ok === true && login !== undefined && sourceTab.current !== undefined) {
+        const type = reconnecting || attempt > 0 ? 'access' : 'welcome-access'
+        const ok: unknown = await chrome.runtime.sendMessage({ to: 'sw', type })
+        if (
+          active &&
+          ok === true &&
+          login.current !== undefined &&
+          sourceTab.current !== undefined
+        ) {
           const from = sourceTab.current
           sourceTab.current = undefined
-          await returnToSource(login, from).catch(() => {})
+          await returnToSource(login.current, from).catch(() => {})
         }
         if (active) setStatus(ok === true ? 'ready' : navigator.onLine ? 'required' : 'offline')
       } catch {
@@ -67,31 +92,32 @@ export function Access({
     probing.current = verify()
     return () => {
       active = false
+      chrome.storage.session.onChanged.removeListener(changed)
       window.removeEventListener('online', check)
       chrome.tabs.onUpdated.removeListener(updated)
       chrome.tabs.onRemoved.removeListener(closed)
     }
-  }, [attempt, login])
+  }, [attempt, reconnecting])
 
   if (status === 'ready') return children
-  if (status === 'checking')
-    return reconnecting ? null : (
-      <p className="hint" role="status">
-        Checking access…
-      </p>
-    )
+  if (status === 'checking') return reconnecting ? null : <Progress />
 
   async function signIn() {
     const url = SAMECOUCH_RELAY.replace(/^wss:/, 'https:') + '/v1/sign-in'
     try {
-      if (login !== undefined) {
-        const existing = await chrome.tabs.update(login, { active: true }).catch(() => undefined)
+      if (login.current !== undefined) {
+        const existing = await chrome.tabs
+          .update(login.current, { active: true })
+          .catch(() => undefined)
         if (existing) return
       }
       const [source] = await chrome.tabs.query({ active: true, currentWindow: true })
       const tab = await chrome.tabs.create({ url })
       sourceTab.current = source?.id
-      setLogin(tab.id)
+      login.current = tab.id
+      // Opening the tab alone cannot have changed the cookie. A very fast
+      // navigation can already be finished when tabs.create resolves.
+      if (tab.status === 'complete') retry((n) => n + 1)
     } catch {
       setStatus('offline')
     }

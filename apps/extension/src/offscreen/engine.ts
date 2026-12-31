@@ -1,4 +1,5 @@
 import { createRoom, joinRoom, redeemCode, type Credentials } from '@samecouch/protocol'
+import { CODE } from '@samecouch/protocol/wire'
 import type { Input, Output, PanelMessage, Resume, VideoPage } from '../shared'
 import { Session } from './session'
 import { relay } from './transport'
@@ -172,7 +173,16 @@ async function panel({ roomId, intent }: PanelMessage) {
         if (!attempt.signal.aborted) open(credentials, name)
       }
     } catch (error) {
-      if (!attempt.signal.aborted) throw error
+      if (attempt.signal.aborted) return
+      // A failed code handshake has no offline room to prompt for sign-in.
+      // After the fingerprint appears the relay has already admitted us.
+      if (
+        !pairing &&
+        intent.action === 'join' &&
+        CODE.test(intent.value.toUpperCase().replace(/[\s-]/g, ''))
+      )
+        send({ to: 'router', type: 'pair-failed' })
+      throw error
     } finally {
       if (pending === attempt) {
         pairing = undefined

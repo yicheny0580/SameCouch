@@ -169,6 +169,7 @@ export type PanelState = {
   busy: boolean
 }
 export type RouterMessage =
+  | { to: 'router'; type: 'pair-failed' }
   | { to: 'router'; type: 'idle-warning'; on: boolean }
   | { to: 'router'; type: 'save'; sessions: Resume[] }
   | { to: 'router'; type: 'inject'; tabId: number; roomId: string }

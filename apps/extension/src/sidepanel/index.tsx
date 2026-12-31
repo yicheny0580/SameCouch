@@ -14,28 +14,39 @@ import { Alignment, Settings, Watch } from './watch'
 import { Attachment } from './source'
 
 const exitHint = 'Leave all rooms on this profile. You stay signed in.'
+const empty: PanelState = { to: 'panel', sessions: [], busy: false }
 
 function App() {
   const tab = useActiveTab()
-  const [snapshot, update] = useState<PanelState>({ to: 'panel', sessions: [], busy: false })
+  const [received, update] = useState<PanelState>()
+  const snapshot = received ?? empty
   const [choice, choose] = useState<string>()
   const [start, showStart] = useState(false)
+  const [closing, setClosing] = useState(false)
   const [formKey, resetForm] = useState(0)
   const [error, showError] = useState('')
   const session = snapshot.sessions.find((s) => s.id === choice) ?? snapshot.sessions[0]
   const run = (intent: Intent, roomId = session?.id) => {
     showError('')
+    // The last room can disappear before Chrome closes the native panel.
+    // Avoid starting a fresh sign-in check during that transition.
+    if (intent.action === 'exit') setClosing(true)
     void send(intent, roomId)
-      .then((ok) => {
-        if (!ok) return showError('Reopen the panel to reconnect.')
+      .catch(() => false)
+      .then(async (ok) => {
+        if (!ok) {
+          if (intent.action === 'exit') setClosing(false)
+          return showError('Reopen the panel to reconnect.')
+        }
         if (intent.action === 'exit') {
           // Discard any in-progress invite, including in a standalone panel.
           resetForm((n) => n + 1)
           showStart(false)
-          if (tab?.windowId !== undefined) void closePanel(tab.windowId).catch(() => {})
+          if (tab?.windowId !== undefined && (await closePanel(tab.windowId).catch(() => false)))
+            return
+          setClosing(false)
         }
       })
-      .catch(() => showError('Reopen the panel to reconnect.'))
   }
   useEffect(() => {
     const remove = listen((state) => {
@@ -45,7 +56,15 @@ function App() {
         showStart(false)
       }
     })
-    void send({ action: 'list' }).catch(() => showError('Reopen the panel to reconnect.'))
+    // An existing room sends its own snapshot. Do not mount the welcome
+    // screen (or check sign-in) while waiting for that first reply.
+    void send({ action: 'list' })
+      .catch(() => false)
+      .then((reply) => {
+        if (reply === true) return
+        update((current) => current ?? empty)
+        if (reply !== 'empty') showError('Reopen the panel to reconnect.')
+      })
     return remove
   }, [])
   const active = session && !start ? session : undefined
@@ -152,11 +171,11 @@ function App() {
             )}
           </footer>
         </main>
-      ) : (
+      ) : received && !closing ? (
         <Access>
           <Welcome key={formKey} state={snapshot} run={run} tab={tab} />
         </Access>
-      )}
+      ) : null}
     </div>
   )
 }

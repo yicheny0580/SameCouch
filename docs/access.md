@@ -12,6 +12,8 @@ Anyone can [download the extension](release.md#install-the-github-release). Host
 
 Each sign-in lasts up to 180 days in that Chrome profile. Opening another room does not extend it. An earlier membership expiry, revocation or clearing the site's cookies can end it sooner. A session issued under the old one-day limit keeps its original deadline until you sign in again.
 
+When you reopen the start screen, SameCouch can reuse a successful check for 15 minutes. If you signed out elsewhere, you may still see **Create room**. The relay checks your session when you connect. If you see **Sign in**, sign in again. Use **Check again** to retry immediately.
+
 On a shared computer, choose **Sign out** on the [relay account page](#find-the-dashboard) when you finish. **Exit SameCouch** disconnects all rooms in this profile and keeps you signed in. The owner dashboard has its own Cloudflare Access sign-in.
 
 ## Find the dashboard

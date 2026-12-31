@@ -4,9 +4,10 @@ import { currentTab, type ActiveTab } from './api'
 
 export async function closePanel(windowId: number) {
   // A test window or a directly opened extension tab must never close a panel.
-  if (await chrome.tabs.getCurrent()) return
+  if (await chrome.tabs.getCurrent()) return false
   if (chrome.sidePanel.close) await chrome.sidePanel.close({ windowId })
   else window.close()
+  return true
 }
 
 // A side panel can outlive the toolbar grant that opened it. A new tab on

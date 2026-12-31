@@ -1,5 +1,5 @@
 import { canonicalMediaId } from '@samecouch/protocol'
-import { checkAccess } from './access'
+import { checkAccess, welcomeAccess } from './access'
 import { frameInput, route } from './driver'
 import type { Input, PanelMessage, Resume, RouterMessage, ToolbarClick } from '../shared'
 
@@ -36,22 +36,24 @@ async function ensure() {
     })
   await creating
 }
-async function deliver(input: Input) {
-  if (input.type === 'panel' && input.intent.action === 'highlight') {
+async function fromPanel(input: PanelMessage) {
+  if (input.intent.action === 'highlight') {
     // Pointer and focus events can arrive after Exit. A preview only makes
     // sense in a live picker, so never start or retain a worker for it.
     if (!closing) await chrome.runtime.sendMessage({ to: 'engine', input }).catch(() => {})
     return
   }
-  if (input.type === 'panel') lastPanelRequest = Date.now()
+  lastPanelRequest = Date.now()
   if (
-    input.type === 'panel' &&
     input.intent.action === 'list' &&
     !creating &&
     !(await existing()) &&
     !(await restore()).length
   )
-    return
+    return 'empty'
+  await deliver(input)
+}
+async function deliver(input: Input) {
   await ensure()
   const accepted = await chrome.runtime.sendMessage({ to: 'engine', input })
   if (!accepted) throw new Error('The session worker did not start.')
@@ -82,7 +84,7 @@ async function joinFromLanding(url: URL, tab: chrome.tabs.Tab) {
   if (!(await checkAccess())) return 'sign-in'
   const profile = await chrome.storage.local.get('nickname')
   const name = typeof profile.nickname === 'string' ? profile.nickname : 'Guest'
-  await deliver({ to: 'sw', type: 'panel', intent: { action: 'join', name, value: url.href } })
+  await fromPanel({ to: 'sw', type: 'panel', intent: { action: 'join', name, value: url.href } })
   await opened
   return true
 }
@@ -94,6 +96,7 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, reply) => {
   let operation: Promise<unknown> | undefined
   if (raw.to === 'router' && sender.url === offscreen && 'type' in raw) {
     if (raw.type === 'boot') operation = restore()
+    else if (raw.type === 'pair-failed') operation = checkAccess()
     else if (raw.type === 'idle') operation = releaseWhenIdle()
     else if (raw.type === 'engine-error')
       operation = Promise.all([
@@ -102,13 +105,15 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, reply) => {
       ])
     else operation = route(raw as RouterMessage, deliver)
   } else if (raw.to === 'sw' && 'type' in raw) {
-    if (raw.type === 'access' && path === panel) {
+    if (raw.type === 'welcome-access' && path === panel) {
+      operation = welcomeAccess()
+    } else if (raw.type === 'access' && path === panel) {
       operation = checkAccess().then((ready) => {
         if (ready) void forward({ type: 'access-ready' }).catch(() => {})
         return ready
       })
     } else if (raw.type === 'panel' && path === panel) {
-      operation = deliver(raw as PanelMessage)
+      operation = fromPanel(raw as PanelMessage)
     } else if (
       raw.type === 'join' &&
       origin &&

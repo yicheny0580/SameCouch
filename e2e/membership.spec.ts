@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import { connect } from 'node:tls'
-import { expect, test, type BrowserContext } from '@playwright/test'
+import { expect, test, type BrowserContext, type Worker } from '@playwright/test'
 import { localIdentity, owner, site } from '../apps/worker/test/local-identity'
 import { baseURL, triggerAction } from './chromium'
 import { movie, position } from './friends'
@@ -186,6 +186,140 @@ test('a second tab on the same site can start an empty room or grant access and 
     await home.click('create-share')
     await expect.poll(() => home.visible('attached')).toBe(true)
     await home.click('leave')
+  } finally {
+    await profile?.close()
+    await runtime.mf.dispose()
+  }
+})
+
+async function countSessionProbes(worker: Worker) {
+  // Count only session probes. Forward every real socket and never collect URLs or cookies.
+  const counter = await worker.evaluateHandle(() => {
+    let count = 0
+    globalThis.WebSocket = new Proxy(WebSocket, {
+      construct(target, args) {
+        const socket = Reflect.construct(target, args) as WebSocket
+        if (new URL(socket.url).pathname === '/v1/session') count++
+        return socket
+      },
+    })
+    return () => count
+  })
+  return () => counter.evaluate((read) => read())
+}
+
+test('opening the panel reuses a successful check and an online room needs no probe', async () => {
+  const runtime = await localIdentity(owner, true)
+  let profile: BrowserContext | undefined
+  try {
+    profile = await previewProfile(await loopback(runtime))
+    await signIn(profile, runtime, await issueLink(runtime))
+    const { page, panel, worker } = await viewer(profile)
+    const probes = await countSessionProbes(worker)
+    const expectClosed = () =>
+      expect
+        .poll(() =>
+          worker.evaluate(
+            async () =>
+              (
+                await chrome.runtime.getContexts({
+                  contextTypes: [chrome.runtime.ContextType.SIDE_PANEL],
+                })
+              ).length,
+          ),
+        )
+        .toBe(0)
+    const hide = async () => {
+      await triggerAction(page, worker)
+      await expectClosed()
+    }
+    await page.goto(baseURL + '/basic')
+    for (let i = 0; i < 3; i++) {
+      await triggerAction(page, worker)
+      const welcome = await panel()
+      await expect.poll(() => welcome.visible('create-share')).toBe(true)
+      await hide()
+    }
+    await triggerAction(page, worker)
+    const host = await panel()
+    await host.click('create-share')
+    await expect.poll(() => host.visible('connected')).toBe(true)
+    const onHome = await probes()
+    await hide()
+    // Even after the timestamp has expired, the connected room speaks for itself.
+    await worker.evaluate(() =>
+      chrome.storage.session.set({ accessCheckedAt: Date.now() - 900_000 }),
+    )
+    await triggerAction(page, worker)
+    const reopened = await panel()
+    await expect.poll(() => reopened.visible('connected')).toBe(true)
+    const inRoom = await probes()
+    expect({ onHome, inRoom }).toEqual({ onHome: 1, inRoom: 1 })
+    await reopened.click('leave')
+    await expectClosed()
+    expect(await probes()).toBe(1)
+    // Returning to the welcome screen after expiry needs exactly one fresh check.
+    await triggerAction(page, worker)
+    const returned = await panel()
+    await expect.poll(() => returned.visible('create')).toBe(true)
+    expect(await probes()).toBe(2)
+  } finally {
+    await profile?.close()
+    await runtime.mf.dispose()
+  }
+})
+
+test('a warm welcome cannot restore revoked access or keep an offline room signed in', async () => {
+  const runtime = await localIdentity(owner, true)
+  let profile: BrowserContext | undefined
+  try {
+    profile = await previewProfile(await loopback(runtime))
+    await signIn(profile, runtime, await issueLink(runtime))
+    const { page, panel, worker } = await viewer(profile)
+    await page.goto(baseURL + '/basic')
+    await triggerAction(page, worker)
+    const host = await panel()
+    await expect.poll(() => host.visible('create')).toBe(true)
+    const cached = () =>
+      worker.evaluate(
+        async () =>
+          typeof (await chrome.storage.session.get('accessCheckedAt')).accessCheckedAt === 'number',
+      )
+    expect(await cached()).toBe(true)
+    // This is the isolated D1 fixture. The browser still has its original cookie.
+    await runtime.db.prepare('DELETE FROM sessions').run()
+    await host.click('create')
+    await expect.poll(() => host.visible('sign-in')).toBe(true)
+    expect(await host.visible('connected')).toBe(false)
+    expect(await cached()).toBe(false)
+    await host.click('leave')
+  } finally {
+    await profile?.close()
+    await runtime.mf.dispose()
+  }
+})
+
+test('a rejected pairing rechecks sign-in, but a mistyped code stays local', async () => {
+  const runtime = await localIdentity(owner, true)
+  let profile: BrowserContext | undefined
+  try {
+    profile = await previewProfile(await loopback(runtime))
+    await signIn(profile, runtime, await issueLink(runtime))
+    const { page, worker } = await viewer(profile)
+    const probes = await countSessionProbes(worker)
+    await page.goto(new URL('/sidepanel.html', worker.url()).href)
+    const input = page.getByTestId('join-input')
+    await expect(input).toBeVisible()
+    await runtime.db.prepare('DELETE FROM sessions').run()
+    await input.fill('short')
+    await page.getByTestId('join').click()
+    await expect(page.getByRole('alert')).toContainText('12-character code')
+    expect(await probes()).toBe(1)
+    await input.fill('ABCD-EF23-4567')
+    await page.getByTestId('join').click()
+    await expect(page.getByTestId('sign-in')).toBeVisible()
+    expect(await probes()).toBe(2)
+    await expect(page.getByTestId('connected')).toHaveCount(0)
   } finally {
     await profile?.close()
     await runtime.mf.dispose()

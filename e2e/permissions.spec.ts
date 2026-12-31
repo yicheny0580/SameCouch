@@ -116,11 +116,18 @@ test('a denied upgrade preserves the invite and opens a separate sign-in without
     await expect(page.locator('[data-install]')).toBeHidden()
     await expect(page.locator('[data-login]')).toHaveAttribute('href', signIn)
     await expect(page.locator('[data-login]')).toBeVisible()
+    // A stale success can render the home form but must not consume a link.
+    await worker.evaluate(() => chrome.storage.session.set({ accessCheckedAt: Date.now() }))
     await button.click()
     await expect(page.locator('[data-status]')).toHaveText(/Sign in from the side panel/)
     await expect(button).toBeEnabled()
     const panel = await nativePanel(await browser.newBrowserCDPSession(), worker.url())
     await expect.poll(() => panel.visible('sign-in')).toBe(true)
+    expect(
+      await worker.evaluate(
+        async () => 'accessCheckedAt' in (await chrome.storage.session.get('accessCheckedAt')),
+      ),
+    ).toBe(false)
     expect(await panel.visible('create')).toBe(false)
     const [login] = await Promise.all([profile.waitForEvent('page'), panel.click('sign-in')])
     await login.waitForURL(signIn)
