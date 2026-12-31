@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
-import { zipName } from './bundle'
-import { releaseNotes } from './prepare-release'
-import workspace from '../package.json'
+import { zipName } from './bundle.ts'
+import { releaseNotes } from './prepare-release.ts'
+import workspace from '../package.json' with { type: 'json' }
 
 export function releaseVersion(current: string, previous?: string, requested?: string) {
   zipName(current, 'store')

@@ -208,13 +208,17 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: ./.github/actions/setup
+      # Both gate scripts use only Node built-ins and checked-in files.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
       - name: Verify version changes and release notes
         id: version
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           REQUESTED_VERSION: ${{ inputs.release_version }}
-        run: pnpm exec tsx scripts/release-plan.ts
+        run: node scripts/release-plan.ts
       - name: Compare main with the last production deployment
         id: targets
         if: vars.SAMECOUCH_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.deploy || inputs.release_version != '')))

@@ -92,7 +92,7 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 ## Release command
 
-[D252–D254](decisions/14-release-command.md) cover version selection, checking the generated PR and handling an interrupted submission.
+[D252–D255](decisions/14-release-command.md) cover version selection, checking the generated PR, handling an interrupted submission and the final version check.
 
 ## Component decisions
 
