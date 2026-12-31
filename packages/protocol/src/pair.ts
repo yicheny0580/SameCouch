@@ -57,20 +57,32 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-function pairing<T>(endpoint: string, rendezvous: string, role: 'offer' | 'request') {
+function pairing<T>(
+  endpoint: string,
+  rendezvous: string,
+  role: 'offer' | 'request',
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted()
   const ws = new WebSocket(endpointUrl(endpoint, '/v1/pair/' + rendezvous + '/' + role))
   const done = deferred<T>()
   const ready = deferred<void>()
   let opened = false
   let ended = false
   const timer = setTimeout(() => fail(new Error('Pairing timed out')), PAIR_LIFETIME_MS)
-  function fail(reason: unknown) {
-    if (ended) return
+  const cancel = () => fail(new Error('Pairing cancelled'))
+  signal?.addEventListener('abort', cancel, { once: true })
+  function close() {
     ended = true
     clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
+    ws.close()
+  }
+  function fail(reason: unknown) {
+    if (ended) return
+    close()
     if (!opened) ready.reject(reason)
     done.reject(reason)
-    ws.close()
   }
   // The opening phase may fail before the caller receives its completion handle.
   void done.promise.catch(() => undefined)
@@ -86,10 +98,8 @@ function pairing<T>(endpoint: string, rendezvous: string, role: 'offer' | 'reque
     },
     finish(value: T) {
       if (ended) return
-      ended = true
-      clearTimeout(timer)
+      close()
       done.resolve(value)
-      ws.close()
     },
     fail,
   }
@@ -114,11 +124,17 @@ export async function offerCode(
   endpoint: string,
   invite: string,
   onFingerprint: Fingerprint,
+  signal?: AbortSignal,
 ): Promise<CodeOffer> {
   await parseInvite(invite)
   const secret = randomToken(24)
   const code = await codeFor(secret)
-  const channel = pairing<void>(endpoint, await digest('samecouch/rendezvous/v1', code), 'offer')
+  const channel = pairing<void>(
+    endpoint,
+    await digest('samecouch/rendezvous/v1', code),
+    'offer',
+    signal,
+  )
   let grant: string | undefined
   let sent = false
   let claimed = false
@@ -157,6 +173,7 @@ export async function redeemCode(
   endpoint: string,
   raw: string,
   onFingerprint: Fingerprint,
+  signal?: AbortSignal,
 ): Promise<string> {
   const code = raw.toUpperCase().replace(/[\s-]/g, '')
   if (!CODE.test(code)) throw new Error('Enter the 12-character code')
@@ -167,6 +184,7 @@ export async function redeemCode(
     endpoint,
     await digest('samecouch/rendezvous/v1', code),
     'request',
+    signal,
   )
   channel.onMessage = async (msg) => {
     if (msg.type !== 'grant' || typeof msg.jwe !== 'string') throw new Error('Invalid grant')

@@ -161,12 +161,31 @@ test('a second tab on the same site can start an empty room or grant access and 
     await expect.poll(() => host.visible('connected')).toBe(true)
     expect(await host.visible('attached')).toBe(false)
     await host.click('leave')
-    await expect.poll(() => host.visible('create')).toBe(true)
-    expect(await host.visible('create-share')).toBe(false)
+    await expect
+      .poll(() =>
+        worker.evaluate(
+          async () =>
+            (
+              await chrome.runtime.getContexts({
+                contextTypes: [chrome.runtime.ContextType.SIDE_PANEL],
+              })
+            ).length,
+        ),
+      )
+      .toBe(0)
+    // Exit clears rooms and closes the native panel, preserving the user's
+    // sign-in and the first tab's existing one-time access.
+    await page.bringToFront()
+    await triggerAction(page, worker)
+    const home = await panel()
+    await expect.poll(() => home.visible('create-share')).toBe(true)
+    await next.bringToFront()
+    await expect.poll(() => home.visible('create-share')).toBe(false)
+    expect(await home.visible('create')).toBe(true)
     await triggerAction(next, worker)
-    await host.click('create-share')
-    await expect.poll(() => host.visible('attached')).toBe(true)
-    await host.click('leave')
+    await home.click('create-share')
+    await expect.poll(() => home.visible('attached')).toBe(true)
+    await home.click('leave')
   } finally {
     await profile?.close()
     await runtime.mf.dispose()

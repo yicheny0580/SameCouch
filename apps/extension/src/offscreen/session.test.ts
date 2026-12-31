@@ -1035,6 +1035,32 @@ describe('room-to-player coordination', () => {
     expect(session.room.anchor?.playing).toBe(true)
   })
 
+  it('warns for one minute, renews without playing, then expires even with regular reports', async () => {
+    const { session, episode, leave, report } = setup()
+    wire.deliver({ kind: 'pause', episode })
+    const start = Date.now()
+    const check = (seconds: number) => {
+      vi.setSystemTime(start + seconds * 1000)
+      report()
+      session.tick()
+      wire.acknowledge()
+      return session.view().idleWarning
+    }
+    expect(check(3539)).toBe(false)
+    expect(check(3540)).toBe(true)
+    const anchor = session.room.anchor
+    await session.action({ action: 'stay' })
+    expect(wire.sent).toEqual([{ kind: 'stay' }])
+    wire.acknowledge()
+    expect(session.room.anchor).toBe(anchor)
+    expect(session.view().idleWarning).toBe(false)
+    expect(check(3600)).toBe(false)
+    expect(check(7139)).toBe(true)
+    expect(leave).not.toHaveBeenCalled()
+    check(7140)
+    expect(leave).toHaveBeenCalledExactlyOnceWith('Room closed after 60 minutes of inactivity.')
+  })
+
   it('expires the last lost player, but an explicit detach cannot auto-claim its tab again', async () => {
     const { session, route, leave, tick } = setup()
     await session.action({ action: 'detach' })
@@ -1072,6 +1098,65 @@ describe('room-to-player coordination', () => {
     tick(1)
     expect(leave).toHaveBeenCalledOnce()
   })
+
+  it('stops retrying after one disconnected hour even if an attached tab keeps reporting', () => {
+    const { session, leave, report, tick } = setup()
+    wire.disconnect()
+    tick(60 * 60_000 - 1)
+    wire.callbacks.onStatus('connecting')
+    wire.disconnect()
+    report()
+    expect(leave).not.toHaveBeenCalled()
+    tick(1)
+    expect(leave).toHaveBeenCalledExactlyOnceWith('Left after 60 minutes offline.')
+    expect(session.room.anchor?.playing).toBe(true)
+  })
+
+  it('gives a recovered room a fresh retry window on its next disconnect', () => {
+    const { leave, tick } = setup()
+    wire.disconnect()
+    tick(5 * 60_000)
+    wire.start()
+    wire.acknowledge()
+    wire.disconnect()
+    tick(56 * 60_000)
+    expect(leave).not.toHaveBeenCalled()
+    tick(4 * 60_000)
+    expect(leave).toHaveBeenCalledExactlyOnceWith('Left after 60 minutes offline.')
+  })
+
+  it.each([true, false])(
+    'preserves the retry deadline across restart (detached: %s)',
+    async (detached) => {
+      const { session, leave, route, tick } = setup()
+      wire.disconnect()
+      if (detached) await session.action({ action: 'detach' })
+      tick((detached ? EMPTY_ROOM_MS : 60 * 60_000) - 1)
+      const saved = session.save()
+      session.close()
+      const restored = new Session(
+        credentials,
+        'Ana',
+        {
+          route,
+          leave,
+          claim: () => true,
+          changed: vi.fn(),
+        },
+        saved,
+      )
+      vi.advanceTimersByTime(1)
+      restored.tick()
+      expect(leave).not.toHaveBeenCalled()
+      simulated(restored).disconnect()
+      restored.tick()
+      expect(leave).toHaveBeenCalledExactlyOnceWith(
+        detached
+          ? 'Room disconnected for 10 minutes without a player.'
+          : 'Left after 60 minutes offline.',
+      )
+    },
+  )
 
   it.each(['detach', 'close'])(
     'counts only time without a player after offline %s',

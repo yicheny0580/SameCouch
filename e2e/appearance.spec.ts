@@ -17,6 +17,9 @@ test('small labels and controls stay legible in both narrow panel themes', async
   await expect(panel.getByTestId('play')).toBeEnabled()
   const version = await panel.evaluate(() => chrome.runtime.getManifest().version)
   await expect(panel.locator('footer').getByText('v' + version, { exact: true })).toBeVisible()
+  const exit = panel.getByRole('banner').getByRole('button', { name: 'Exit SameCouch' })
+  await expect(exit).toBeInViewport()
+  await expect(panel.getByRole('button', { name: 'Leave this room' })).toHaveCount(0)
   for (const colorScheme of ['light', 'dark'] as const) {
     await panel.emulateMedia({ colorScheme })
     const colors = await panel.evaluate(() => {
@@ -31,6 +34,7 @@ test('small labels and controls stay legible in both narrow panel themes', async
           ['title', style('h1').color, paper, 4.5],
           ['time', style('.timeline').color, paper, 4.5],
           ['version', style('footer small').color, paper, 4.5],
+          ['exit', style('header .leave').color, paper, 4.5],
           ['play', play.color, play.backgroundColor, 3],
           ['seek', style('[data-testid=seek]').accentColor, paper, 3],
           ['switch', style(track + ' span').backgroundColor, style(track).backgroundColor, 3],

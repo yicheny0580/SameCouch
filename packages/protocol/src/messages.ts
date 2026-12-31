@@ -80,12 +80,14 @@ export const roomSchema = z.object({
   intent: z.boolean(),
   hostAbsentSince: seq.optional(),
   emptySince: seq.nullable(),
+  idleSince: seq.optional(),
   members: z.record(peerId, participantSchema).refine((value) => Object.keys(value).length <= 16),
 })
 const episode = { episode: seq }
 export const operationSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('hello'), name }),
   z.object({ kind: z.literal('leave') }),
+  z.object({ kind: z.literal('stay') }),
   z.object({ kind: z.literal('depart'), id: peerId }),
   z.object({ kind: z.literal('presence'), ...episode, state }),
   z.object({ kind: z.literal('next'), ...episode, media: proposalSchema.nullable() }),

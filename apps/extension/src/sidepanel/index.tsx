@@ -3,28 +3,37 @@ import { createRoot } from 'react-dom/client'
 import { Plus, X } from 'lucide-react'
 import { hasOtherPlayer } from '@samecouch/sync-core/room'
 import './style.css'
-import type { PanelState } from '../shared'
-import { Brand, ExtensionVersion, type Run } from './common'
+import type { Intent, PanelState } from '../shared'
+import { Brand, ExtensionVersion } from './common'
 import { listen, send } from './api'
-import { useActiveTab } from './active-tab'
+import { closePanel, useActiveTab } from './active-tab'
 import { Welcome } from './welcome'
 import { Access } from './access'
 import { Chat, Invite, People } from './social'
 import { Alignment, Settings, Watch } from './watch'
 import { Attachment } from './source'
 
+const exitHint = 'Leave all rooms on this profile. You stay signed in.'
+
 function App() {
   const tab = useActiveTab()
   const [snapshot, update] = useState<PanelState>({ to: 'panel', sessions: [], busy: false })
   const [choice, choose] = useState<string>()
   const [start, showStart] = useState(false)
+  const [formKey, resetForm] = useState(0)
   const [error, showError] = useState('')
   const session = snapshot.sessions.find((s) => s.id === choice) ?? snapshot.sessions[0]
-  const run: Run = (intent) => {
+  const run = (intent: Intent, roomId = session?.id) => {
     showError('')
-    void send(intent, session?.id)
+    void send(intent, roomId)
       .then((ok) => {
-        if (!ok) showError('Reopen the panel to reconnect.')
+        if (!ok) return showError('Reopen the panel to reconnect.')
+        if (intent.action === 'exit') {
+          // Discard any in-progress invite, including in a standalone panel.
+          resetForm((n) => n + 1)
+          showStart(false)
+          if (tab?.windowId !== undefined) void closePanel(tab.windowId).catch(() => {})
+        }
       })
       .catch(() => showError('Reopen the panel to reconnect.'))
   }
@@ -44,7 +53,7 @@ function App() {
   return (
     <div className="shell">
       <header className="flex items-center gap-2 flex-wrap">
-        <Brand />
+        {!session && <Brand />}
         {active && (
           <>
             <span
@@ -62,11 +71,40 @@ function App() {
           </>
         )}
         {start && session && (
-          <button className="link ml-auto" onClick={() => showStart(false)}>
+          <button className="link" onClick={() => showStart(false)}>
             Back to room
           </button>
         )}
+        {(session || snapshot.busy) && (
+          <button
+            className="quiet leave ml-auto"
+            data-testid="leave"
+            title={exitHint}
+            aria-description={exitHint}
+            onClick={() => run({ action: 'exit' })}
+          >
+            Exit SameCouch
+          </button>
+        )}
       </header>
+      {snapshot.sessions.map((room, i) =>
+        room.idleWarning ? (
+          <div
+            key={room.id}
+            role="status"
+            className="notice flex items-center justify-between gap-2"
+          >
+            {snapshot.sessions.length > 1 ? 'Room ' + (i + 1) : 'Room'} closes in under a minute.
+            <button
+              className="button primary"
+              aria-label={snapshot.sessions.length > 1 ? 'Stay in room ' + (i + 1) : undefined}
+              onClick={() => run({ action: 'stay' }, room.id)}
+            >
+              Stay in room
+            </button>
+          </div>
+        ) : null,
+      )}
       {(error || snapshot.error) && (
         <div role="alert" className="notice flex items-center justify-between">
           {error || snapshot.error}
@@ -107,18 +145,16 @@ function App() {
               Another room
             </button>
             <ExtensionVersion />
-            <button
-              className="quiet leave"
-              data-testid="leave"
-              onClick={() => run({ action: 'leave' })}
-            >
-              Leave room
-            </button>
+            {snapshot.sessions.length > 1 && (
+              <button className="quiet leave" onClick={() => run({ action: 'leave' })}>
+                Leave this room
+              </button>
+            )}
           </footer>
         </main>
       ) : (
         <Access>
-          <Welcome state={snapshot} run={run} tab={tab} />
+          <Welcome key={formKey} state={snapshot} run={run} tab={tab} />
         </Access>
       )}
     </div>

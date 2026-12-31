@@ -79,6 +79,7 @@ function sample(): SessionView {
     followHost: false,
     precise: false,
     waiting: false,
+    idleWarning: false,
     chat: [],
     room: {
       ...initialRoom(),

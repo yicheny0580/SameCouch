@@ -29,7 +29,8 @@ const ready = chrome.runtime
 
 chrome.runtime.onMessage.addListener((msg: { to: string; input: Input }, sender, reply) => {
   if (msg?.to !== 'engine' || sender.id !== chrome.runtime.id || sender.tab) return
-  if (msg.input.type === 'panel') cancelIdle()
+  // Highlighting never produces the panel snapshot that rearms cleanup.
+  if (msg.input.type === 'panel' && msg.input.intent.action !== 'highlight') cancelIdle()
   void ready
     .then(() => {
       engine.postMessage(msg.input)

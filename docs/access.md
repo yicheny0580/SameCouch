@@ -12,7 +12,7 @@ Anyone can [download the extension](release.md#install-the-github-release). Host
 
 Each sign-in lasts up to 180 days in that Chrome profile. Opening another room does not extend it. An earlier membership expiry, revocation or clearing the site's cookies can end it sooner. A session issued under the old one-day limit keeps its original deadline until you sign in again.
 
-On a shared computer, choose **Sign out** on the [relay account page](#find-the-dashboard) when you finish. **Leave room** only leaves that room. The owner dashboard has its own Cloudflare Access sign-in.
+On a shared computer, choose **Sign out** on the [relay account page](#find-the-dashboard) when you finish. **Exit SameCouch** disconnects all rooms in this profile and keeps you signed in. The owner dashboard has its own Cloudflare Access sign-in.
 
 ## Find the dashboard
 

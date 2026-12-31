@@ -60,6 +60,27 @@ test('a short code requires matching fingerprints and explicit approval', async 
   await expect.poll(() => position(movie(guest))).toBeCloseTo(74, 1)
 })
 
+test('Exit SameCouch cancels a code request before approval and lets the guest start again', async ({
+  start,
+}) => {
+  const { mia, guest } = await start()
+  await mia.panel.getByTestId('invite-tab').click()
+  await mia.panel.getByTestId('code').click()
+  const panel = await openPanel(guest)
+  await fillInvite(panel, await mia.panel.getByTestId('pair-code').innerText())
+  await panel.getByTestId('join').click()
+  await expect(mia.panel.getByTestId('approve')).toBeVisible()
+  await panel.getByRole('button', { name: 'Exit SameCouch' }).click()
+  await expect(panel.getByTestId('fingerprint')).toHaveCount(0)
+  await expect(panel.getByTestId('join-input')).toHaveValue('')
+  await expect(mia.panel.getByTestId('approve')).toHaveCount(0)
+  await expect(mia.panel.getByTestId('connected')).toBeVisible()
+  await expect(panel.getByRole('alert')).toHaveCount(0)
+  await panel.getByTestId('create').click()
+  await expect(panel.getByTestId('connected')).toBeVisible()
+  await expect(panel.getByRole('region', { name: 'Participants' })).toContainText('1/8')
+})
+
 test('host control excludes follower seeks but allows chat and unlock restores control', async ({
   pair,
 }) => {

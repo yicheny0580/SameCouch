@@ -19,6 +19,8 @@ export interface Stamp {
 export const LOST_PLAYER_GRACE_MS = 2_000
 export const MAX_MISSING_MS = 30_000
 export const EMPTY_ROOM_MS = 10 * 60_000
+export const IDLE_ROOM_MS = 60 * 60_000
+export const IDLE_WARNING_MS = 60_000
 
 export function initialRoom(): Room {
   return {
@@ -71,8 +73,16 @@ export function nextEpisode(room: Room): Media | null {
   return first
 }
 
+/** Once the clock stops, use ordered room time even with every panel closed. */
+export function idleDeadline(room: Room) {
+  if (room.emptySince !== null || !room.anchor || room.anchor.playing) return
+  return (room.idleSince ?? room.anchor.anchorServerTime) + IDLE_ROOM_MS
+}
+
 export function roomExpired(room: Room, now: number) {
-  return room.emptySince !== null && now - room.emptySince >= EMPTY_ROOM_MS
+  if (room.emptySince !== null) return now - room.emptySince >= EMPTY_ROOM_MS
+  const deadline = idleDeadline(room)
+  return deadline !== undefined && now >= deadline
 }
 export function canControl(room: Room, host: boolean) {
   return host || !room.locked
@@ -130,9 +140,15 @@ export function reduceRoom(previous: Room, event: Operation, stamp: Stamp): Room
   const { seq, from, time, host } = stamp
   if (seq <= previous.rev || ('episode' in event && event.episode !== previous.episode))
     return previous
+  // A late leave must not turn an expired pause into another ten-minute room.
+  if (roomExpired(previous, time)) return previous
   if (controls.has(event.kind) && !canControl(previous, host)) return previous
   const self = previous.members[from]
   if (!self && event.kind !== 'hello') return previous
+  if (event.kind === 'stay')
+    return idleDeadline(previous) === undefined
+      ? previous
+      : { ...previous, rev: seq, idleSince: time }
   const room: Room = { ...previous, members: { ...previous.members }, rev: seq }
   const anchor = previous.anchor
   let target = position(anchor, time)
@@ -261,6 +277,18 @@ export function reduceRoom(previous: Room, event: Operation, stamp: Stamp): Room
       !holds(room).length &&
       members.some((m) => active(m.state) && m.state !== 'ended')
     const newMedia = previous.episode !== room.episode
+    if (!watching || playing) delete room.idleSince
+    else if (
+      newMedia ||
+      previous.anchor?.playing ||
+      previous.emptySince !== null ||
+      timelineChange ||
+      room.intent !== previous.intent ||
+      event.kind === 'continue' ||
+      (event.kind === 'lock' && previous.locked !== room.locked) ||
+      (event.kind === 'couch' && previous.couch !== room.couch)
+    )
+      room.idleSince = time
     if (
       newMedia ||
       timelineChange ||

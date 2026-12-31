@@ -4,6 +4,8 @@ import {
   createRoom,
   inviteUrl,
   joinRoom,
+  offerCode,
+  redeemCode,
   RoomClock,
   RoomClient,
 } from '../src/index.js'
@@ -21,6 +23,21 @@ function expectRejected(result: Promise<unknown>, reason: string, message?: RegE
 }
 
 describe('invitation and transport identity', () => {
+  it('stops a cancelled guest before opening the pairing socket', async () => {
+    const request = new AbortController()
+    const result = redeemCode('ws://localhost:8787', 'ABCDEF234567', () => {}, request.signal)
+    request.abort(new Error('Guest left'))
+    await expectRejected(result, 'cancelled pairing', /Guest left/)
+  })
+
+  it('stops a departing host before a pending code can be issued', async () => {
+    const link = inviteUrl(await createRoom(), origin)
+    const request = new AbortController()
+    const result = offerCode('ws://localhost:8787', link, () => {}, request.signal)
+    request.abort(new Error('Host left'))
+    await expectRejected(result, 'cancelled offer', /Host left/)
+  })
+
   it('puts capabilities only in the fragment and pins the owner when sharing again', async () => {
     const owner = await createRoom()
     const link = inviteUrl(owner, origin + '/unused?private=yes#stale')

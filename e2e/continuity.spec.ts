@@ -26,12 +26,41 @@ test('two rooms in one profile cannot share a tab, a draft or a playback command
   await sam.panel.getByRole('button', { name: 'Forward 10 seconds' }).dblclick()
   await expect.poll(() => position(mia.video)).toBeCloseTo(20, 1)
   expect(await position(movie(other))).toBeCloseTo(10, 1)
-  await panel.getByTestId('leave').click()
+  await panel.getByRole('button', { name: 'Leave this room' }).click()
   await expect(rooms).toHaveCount(0)
   await expect(mia.panel.getByTestId('attached')).toBeVisible()
   await mia.panel.getByTestId('play').click()
   await expect(sam.video).toHaveJSProperty('paused', false)
   await expect(movie(other)).toHaveJSProperty('paused', true)
+})
+
+test('Exit SameCouch clears every local room and keeps the video tabs open', async ({ pair }) => {
+  const { mia, sam } = await pair('/basic')
+  const { panel } = mia
+  await panel.getByTestId('lock').click()
+  await expect(sam.panel.getByTestId('play')).toBeDisabled()
+  await panel.getByRole('button', { name: 'Another room' }).click()
+  await panel.getByTestId('create').click()
+  await expect(panel.getByRole('combobox', { name: 'Current room' }).locator('option')).toHaveCount(
+    2,
+  )
+  const saved = () =>
+    panel.evaluate(async () => {
+      const { resume } = await chrome.storage.session.get('resume')
+      return Array.isArray(resume) ? resume.length : -1
+    })
+  await expect.poll(saved).toBe(2)
+  await panel.getByRole('banner').getByRole('button', { name: 'Exit SameCouch' }).click()
+  await expect(panel.getByTestId('create')).toBeVisible()
+  await expect.poll(saved).toBe(0)
+  await panel.reload()
+  await expect(panel.getByTestId('create')).toBeVisible()
+  await expect(panel.getByTestId('connected')).toHaveCount(0)
+  await expect(mia.page).toHaveURL(baseURL + '/basic')
+  await expect(sam.panel.getByTestId('play')).toBeEnabled()
+  await sam.panel.getByRole('button', { name: 'Forward 10 seconds' }).click()
+  await expect.poll(() => position(sam.video)).toBeCloseTo(10, 1)
+  expect(await position(mia.video)).toBe(0)
 })
 
 test('one friend follows and the other confirms before a locked room changes episodes', async ({

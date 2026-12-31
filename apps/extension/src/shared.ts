@@ -36,6 +36,8 @@ export interface Resume {
   /** Local time of the original player loss, independent of checkpoint writes. */
   lostAt?: number
   recoverySince?: number
+  offlineSince?: number
+  offlineEmptySince?: number
   offset: number
   follow: boolean
   followHost?: boolean
@@ -57,6 +59,7 @@ export interface ToolbarClick {
   readable: boolean
 }
 export type Intent =
+  | { action: 'exit' | 'stay' }
   | { action: 'create'; name: string; video?: VideoPage }
   | { action: 'join'; name: string; value: string }
   | {
@@ -153,6 +156,7 @@ export interface SessionView {
   confirmedNext?: boolean
   localNext?: boolean
   waiting: boolean
+  idleWarning: boolean
   chat: ChatItem[]
   detail?: string
 }
@@ -165,6 +169,7 @@ export type PanelState = {
   busy: boolean
 }
 export type RouterMessage =
+  | { to: 'router'; type: 'idle-warning'; on: boolean }
   | { to: 'router'; type: 'save'; sessions: Resume[] }
   | { to: 'router'; type: 'inject'; tabId: number; roomId: string }
   | { to: 'router'; type: 'open'; url: string; roomId: string; request: string }

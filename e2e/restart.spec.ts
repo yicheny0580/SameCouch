@@ -42,20 +42,25 @@ test('offscreen restart catches up to a surviving peer and final leave releases 
   await sam.panel.getByTestId('leave').click()
   await expect(sam.panel.getByTestId('create')).toBeVisible()
   await expect.poll(hasCheckpoint).toBe(false)
-  await expect
-    .poll(
-      () =>
-        sam.panel.evaluate(
-          async () =>
-            (
-              await chrome.runtime.getContexts({
-                contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
-              })
-            ).length,
-        ),
-      { timeout: 35000 },
+  // A late pointer-leave from the retired picker has no snapshot response.
+  // It must not cancel the final offscreen cleanup timer.
+  const clearHighlight = () =>
+    sam.panel.evaluate(() =>
+      chrome.runtime.sendMessage({ to: 'sw', type: 'panel', intent: { action: 'highlight' } }),
     )
-    .toBe(0)
+  await clearHighlight()
+  const offscreenCount = () =>
+    sam.panel.evaluate(
+      async () =>
+        (
+          await chrome.runtime.getContexts({
+            contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+          })
+        ).length,
+    )
+  await expect.poll(offscreenCount, { timeout: 35000 }).toBe(0)
+  await clearHighlight()
+  expect(await offscreenCount()).toBe(0)
   await expect(mia.panel.getByTestId('connected')).toBeVisible()
   await sam.panel.getByTestId('create').click()
   await expect(sam.panel.getByTestId('connected')).toBeVisible()

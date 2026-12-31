@@ -14,7 +14,7 @@ You stay signed in for up to 180 days across rooms in this Chrome profile. [Sign
 
 ## Start a room
 
-Check the installed version at the bottom of the side panel, next to **Privacy** before joining or between **Another room** and **Leave room** while connected. Use the same build as your friends for consistent behavior.
+Check the installed version at the bottom of the side panel, next to **Privacy** before joining or beside **Another room** while connected. Use the same build as your friends for consistent behavior.
 
 **Host.** Check the video’s page title and address. Open SameCouch from that tab, enter a nickname and choose **Create room and share video**. Choose **Copy invite** and send the whole link privately. If you want to pick the video later, choose **Create empty room**.
 
@@ -77,20 +77,28 @@ Use two profiles or two computers. Start with the default settings. **Host-only 
 | Close the host’s tab with **Host-only controls** on | With Couch mode on, the guest waits. Only the host can choose **Continue now**. Reopening the same video during the wait resumes both players if the room was playing. Closing a tab keeps the host in the room. |
 | Close the video tab while playing                   | For two seconds the room allows for recovery. In Couch mode, the other player then waits up to 30 seconds. Anyone with control can choose **Continue now**. A deliberate pause still applies.                    |
 | Turn off **Couch mode**, then close a video tab     | The other person keeps watching. Reconnecting catches up to the new position. Deliberate pauses still apply to both.                                                                                             |
-| Select **Leave room**                               | The remaining viewer can keep watching. If the host leaves, shared controls return immediately.                                                                                                                  |
+| Select **Exit SameCouch**                           | The remaining viewer can keep watching. If the host leaves, shared controls return immediately.                                                                                                                  |
 | Reach the end of a shorter copy                     | Someone with a longer cut can finish it. Advancing together requires agreement on the next episode.                                                                                                              |
 | Share another video                                 | With **Follow host** off, the guest sees **Open and sync**. Turn it on with a player connected and try again. A supported video switches in the same tab.                                                        |
 
 ## While watching
 
-| Goal                    | What to do                                                                                                                                                                                                                                                               |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Wait for a friend       | Leave **Couch mode** on. Buffering and detected ads pause the room. A deliberate pause stays in effect after the wait. **Continue now** releases current waits.                                                                                                          |
-| Let others keep playing | Turn **Couch mode** off for solo catch-up. This changes the setting for the whole room.                                                                                                                                                                                  |
-| Change only your player | Open another copy, click the toolbar icon and choose **Match room time**. If you have no player yet, use **Attach my video**. **Detach** lets you stay in the room without a player.                                                                                     |
-| Change the shared video | Choose **Set room video** on the new tab or in **Choose video**. If you have no connected player, choose **Share current video** or **Share new video**.                                                                                                                 |
-| Follow a series         | Each viewer can enable **Follow this series** to share the next title and link. A recognized next episode waits for everyone to finish or agree. Confirm ambiguous matches. **Player settings → Always allow access to…** grants browser access to that site separately. |
-| End your participation  | **Leave room** clears this room from your profile. Closing a tab or the panel keeps you in the room. [Sign out](access.md#sign-in) ends your account session in this profile.                                                                                            |
+| Goal                    | What to do                                                                                                                                                                                                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wait for a friend       | Leave **Couch mode** on. Buffering and detected ads pause the room. A deliberate pause stays in effect after the wait. **Continue now** releases current waits.                                                                                                              |
+| Let others keep playing | Turn **Couch mode** off for solo catch-up. This changes the setting for the whole room.                                                                                                                                                                                      |
+| Change only your player | Open another copy, click the toolbar icon and choose **Match room time**. If you have no player yet, use **Attach my video**. **Detach** lets you stay in the room without a player.                                                                                         |
+| Change the shared video | Choose **Set room video** on the new tab or in **Choose video**. If you have no connected player, choose **Share current video** or **Share new video**.                                                                                                                     |
+| Follow a series         | Each viewer can enable **Follow this series** to share the next title and link. A recognized next episode waits for everyone to finish or agree. Confirm ambiguous matches. **Player settings → Always allow access to…** grants browser access to that site separately.     |
+| End your participation  | **Exit SameCouch** at the top leaves all rooms in this Chrome profile, cancels any pending invitation and closes this panel. It leaves the video tabs open and keeps you signed in. With several rooms open, **Leave this room** at the bottom leaves just the selected one. |
+
+### Taking a break
+
+Hiding the panel keeps you connected. Normal playback has no time limit. If everyone pauses, finishes or gets stuck waiting, the room closes after **60 minutes** with no shared activity. Playing, seeking, changing a room setting, sending a message or reacting counts. Reopening the panel or receiving automatic player updates does not extend the break.
+
+In the final minute the toolbar icon shows **!**. Open SameCouch and choose **Stay in room** to give everyone another hour without starting playback. Even a guest with host-only controls can do this. Each room has its own deadline.
+
+If nobody has a video connected, the room closes after **10 minutes**, even if the panel is open. If you lose your connection, SameCouch stops retrying in this profile after an hour, or after ten minutes without a player. Your friends can keep watching. If everyone goes offline for ten minutes, start a fresh room. [Sign out](access.md#sign-in) separately on a shared computer.
 
 ### When your video falls behind
 

@@ -136,6 +136,35 @@ afterEach(() => {
 })
 
 describe('snapshot recovery', () => {
+  it('orders a live chat during recovery, ignores replay and keeps the deadline across reconnects', () => {
+    const c = setup(one)
+    c.join([owner, one])
+    const snapshot = checkpoint()
+    const chat = { type: 'chat', name: 'Host', text: 'Back soon' } as const
+    c.receive(owner, chat, 101)
+    c.snapshot(owner, snapshot, 102)
+    expect(c.transport.room.idleSince).toBe(start)
+    expect(c.transport.room.anchor).toEqual(snapshot.anchor)
+    c.tick(1000)
+    c.receive(owner, chat, 98, true)
+    expect(c.transport.room.idleSince).toBe(start)
+    c.receive(owner, { type: 'reaction', name: 'Host', text: '👏' }, 103)
+    expect(c.transport.room.idleSince).toBe(start + 1000)
+    c.wire.options.onStatus('offline')
+    c.tick(5000)
+    c.join([one])
+    expect(c.transport.room.idleSince).toBe(start + 1000)
+  })
+
+  it('rejects a snapshot that postpones inactivity into the future', () => {
+    const c = setup(one)
+    c.join([owner, one])
+    c.snapshot(owner, { ...checkpoint(), idleSince: start + 1 }, 101)
+    expect(c.transport.ready).toBe(false)
+    c.snapshot(owner, { ...checkpoint(), idleSince: start }, 102)
+    expect(c.transport.ready).toBe(true)
+  })
+
   it('reuses a request token, prefers the connected creator and exposes the fully reduced snapshot', () => {
     const c = setup(newcomer)
     c.join([owner, one, newcomer])

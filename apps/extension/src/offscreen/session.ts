@@ -7,6 +7,9 @@ import {
   EMPTY_ROOM_MS,
   hasOtherPlayer,
   holds,
+  idleDeadline,
+  IDLE_ROOM_MS,
+  IDLE_WARNING_MS,
   LOST_PLAYER_GRACE_MS,
   MAX_MISSING_MS,
   nextEpisode,
@@ -57,12 +60,13 @@ export class Session {
   private detectedAd = false
   private notice?: string
   private reconnectNotice?: string
+  private offlineSince?: number
   private offlineEmptySince?: number
   private localTime?: number
   private detail?: string
   private syncIssue?: Report['syncIssue']
   private offer?: CodeOffer
-  private offering = false
+  private offering?: AbortController
   private fingerprint?: string
   private requested?: Presence
   private pendingState?: { state: Presence; at: number }
@@ -83,6 +87,7 @@ export class Session {
   private connectedAt = 0
   private restorePlayer?: Selected
   private readyOnce = false
+  private warned = false
 
   constructor(
     credentials: Credentials,
@@ -134,6 +139,8 @@ export class Session {
       // A closed tab has no active selection to scan. Its two-second grace and
       // bounded group wait must still elapse, even through repeated restarts.
       if (saved.lostAt !== undefined) this.lostAt = Math.min(Date.now(), saved.lostAt)
+      this.offlineSince = saved.offlineSince
+      this.offlineEmptySince = saved.offlineEmptySince
       this.restorePlayer = saved.selected
     }
   }
@@ -150,6 +157,12 @@ export class Session {
   private get now() {
     return this.transport.now()
   }
+  private get idleWarning() {
+    const at = idleDeadline(this.room)
+    if (!this.transport.ready || at === undefined) return false
+    const left = at - this.now
+    return left > 0 && left <= IDLE_WARNING_MS
+  }
   private tell(text?: string) {
     this.notice = text
     this.effects.changed()
@@ -163,7 +176,7 @@ export class Session {
       if (s.requested) s.cancelScan()
       this.opening = undefined
       if (t.state === 'offline') this.initialVideo = undefined
-      this.trackOfflineEmpty()
+      this.trackOffline()
       this.connectedAt = 0
       this.requested = undefined
       this.pendingMedia = undefined
@@ -173,6 +186,7 @@ export class Session {
       this.effects.changed()
       return
     }
+    this.offlineSince = undefined
     this.offlineEmptySince = undefined
     if (s.sharing && !this.allowed) {
       s.cancelScan()
@@ -480,14 +494,16 @@ export class Session {
     this.transport.dispatch({ kind: 'advance', episode: this.room.episode, mediaId: next.mediaId })
   }
 
-  private trackOfflineEmpty() {
+  private trackOffline() {
+    if (this.transport.state !== 'offline') return
+    this.offlineSince ??= Date.now()
     if (this.selection.current || this.selection.pending || this.restorePlayer)
       this.offlineEmptySince = undefined
-    else if (this.transport.state === 'offline') this.offlineEmptySince ??= Date.now()
+    else this.offlineEmptySince ??= Date.now()
   }
 
   private missing() {
-    this.trackOfflineEmpty()
+    this.trackOffline()
     this.manualAd = false
     this.detectedAd = false
     this.aligning = false
@@ -681,14 +697,28 @@ export class Session {
     const current = Date.now()
     if (this.closed) return
     if (!this.transport.ready) {
-      this.trackOfflineEmpty()
+      // A stale copy cannot decide whether friends are still watching.
+      // Bound this profile's retries only after a failed connection.
+      if (this.transport.state !== 'offline') return
+      this.trackOffline()
       if (this.offlineEmptySince !== undefined && current - this.offlineEmptySince >= EMPTY_ROOM_MS)
         this.effects.leave('Room disconnected for 10 minutes without a player.')
+      else if (this.offlineSince !== undefined && current - this.offlineSince >= IDLE_ROOM_MS)
+        this.effects.leave('Left after 60 minutes offline.')
       return
     }
     if (roomExpired(this.room, this.now)) {
-      this.effects.leave('Room expired after 10 minutes without a player.')
+      this.effects.leave(
+        this.room.emptySince !== null
+          ? 'Room expired after 10 minutes without a player.'
+          : 'Room closed after 60 minutes of inactivity.',
+      )
       return
+    }
+    const warning = this.idleWarning
+    if (warning !== this.warned) {
+      this.warned = warning
+      this.effects.changed()
     }
     if (
       this.selection.pending &&
@@ -724,27 +754,34 @@ export class Session {
   }
 
   private async code() {
-    if (this.offer || this.offering) return
-    this.offering = true
+    if (this.offering) return
+    const attempt = new AbortController()
+    this.offering = attempt
     this.tell()
     try {
-      const invitation = await offerCode(relay, this.transport.invite, (fp) => {
-        this.fingerprint = fp
-        this.effects.changed()
-      })
-      if (this.closed) {
-        invitation.close()
-        return
-      }
+      const invitation = await offerCode(
+        relay,
+        this.transport.invite,
+        (fp) => {
+          if (attempt.signal.aborted || this.offering !== attempt) return
+          this.fingerprint = fp
+          this.effects.changed()
+        },
+        attempt.signal,
+      )
+      if (attempt.signal.aborted) return
       this.offer = invitation
       this.effects.changed()
       await invitation.done
     } catch {
-      if (!this.closed && this.offering && this.offer) this.tell('Code expired. Create a new one.')
-      else if (!this.closed && this.offering)
-        this.tell('Could not create a code. Retry or copy the link.')
+      if (!attempt.signal.aborted)
+        this.tell(
+          this.offer
+            ? 'Code expired. Create a new one.'
+            : 'Could not create a code. Retry or copy the link.',
+        )
     } finally {
-      this.offering = false
+      this.offering = undefined
       this.offer = undefined
       this.fingerprint = undefined
       this.effects.changed()
@@ -756,6 +793,9 @@ export class Session {
     const { episode, anchor } = this.room
     const dispatch = (op: Operation) => t.dispatch(op)
     switch (intent.action) {
+      case 'stay':
+        if (this.idleWarning) dispatch({ kind: 'stay' })
+        return
       case 'leave':
         this.effects.leave()
         return
@@ -801,7 +841,7 @@ export class Session {
         this.opening = undefined
         this.restorePlayer = undefined
         s.detach()
-        this.trackOfflineEmpty()
+        this.trackOffline()
         this.lostAt = undefined
         this.presence('away')
         break
@@ -832,9 +872,8 @@ export class Session {
         this.offer?.approve()
         break
       case 'cancel-code':
-        this.offer?.close()
+        this.offering?.abort()
         this.fingerprint = undefined
-        this.offering = false
         break
       case 'chat':
         t.send({ type: 'chat', name: t.name, text: intent.value })
@@ -1021,6 +1060,7 @@ export class Session {
       alternative:
         s.pending && alternative?.mediaId !== proposed?.mediaId ? alternative : undefined,
       waiting: !!holds(room).length,
+      idleWarning: this.idleWarning,
       chat: t.chat,
       detail: s.current ? this.detail : undefined,
       syncIssue:
@@ -1036,6 +1076,8 @@ export class Session {
       selected: this.restorePlayer ?? this.selection.checkpoint,
       lastPlayer: this.selection.previous,
       lostAt: this.lostAt,
+      offlineSince: this.offlineSince,
+      offlineEmptySince: this.offlineEmptySince,
       recoverySince: this.selection.recoverySince,
       offset: this.offset,
       follow: this.follow,
@@ -1048,7 +1090,7 @@ export class Session {
   }
   close() {
     this.closed = true
-    this.offer?.close()
+    this.offering?.abort()
     this.selection.detach()
     this.transport.close()
   }

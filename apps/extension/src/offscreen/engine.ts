@@ -9,7 +9,8 @@ const sessions = new Map<string, Session>()
 let error: string | undefined
 let focus: string | undefined
 let pairing: string | undefined
-let busy = false
+let pending: AbortController | undefined
+let warned: boolean | undefined
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 let scheduled = false
 const observed = new Map<number, number>()
@@ -48,12 +49,18 @@ function output() {
     clearInterval(watchdog)
     watchdog = undefined
   }
+  const views = Array.from(sessions.values(), (s) => s.view())
+  const warning = views.some((s) => s.idleWarning)
+  if (warning !== warned) {
+    warned = warning
+    send({ to: 'router', type: 'idle-warning', on: warning })
+  }
   send({
     to: 'panel',
-    sessions: Array.from(sessions.values(), (s) => s.view()),
+    sessions: views,
     focus,
     error,
-    busy,
+    busy: !!pending,
     pairing,
   })
   focus = undefined
@@ -124,29 +131,54 @@ async function panel({ roomId, intent }: PanelMessage) {
     return
   }
   error = undefined
+  if (intent.action === 'exit') {
+    pending?.abort()
+    pending = undefined
+    pairing = undefined
+    focus = undefined
+    for (const session of sessions.values()) session.close()
+    sessions.clear()
+    changed()
+    checkpoint()
+    return
+  }
   if (intent.action === 'create' || intent.action === 'join') {
-    if (busy) return
-    busy = true
+    if (pending) return
+    const attempt = new AbortController()
+    pending = attempt
     changed()
     try {
       const name = intent.name.trim().slice(0, 32) || 'Guest'
-      if (intent.action === 'create') open(await createRoom(), name, undefined, intent.video)
-      else {
+      if (intent.action === 'create') {
+        const credentials = await createRoom()
+        if (!attempt.signal.aborted) open(credentials, name, undefined, intent.video)
+      } else {
         const value = intent.value.trim()
         const link = /^https?:\/\//i.test(value)
           ? value
-          : await redeemCode(relay, value, (fp) => {
-              pairing = fp
-              changed()
-            })
+          : await redeemCode(
+              relay,
+              value,
+              (fp) => {
+                if (attempt.signal.aborted) return
+                pairing = fp
+                changed()
+              },
+              attempt.signal,
+            )
         if (URL.parse(link)?.origin !== SAMECOUCH_JOIN)
           throw new Error('Use an invite from this SameCouch server.')
-        open(await joinRoom(link), name)
+        const credentials = await joinRoom(link)
+        if (!attempt.signal.aborted) open(credentials, name)
       }
+    } catch (error) {
+      if (!attempt.signal.aborted) throw error
     } finally {
-      pairing = undefined
-      busy = false
-      changed()
+      if (pending === attempt) {
+        pairing = undefined
+        pending = undefined
+        changed()
+      }
     }
     return
   }

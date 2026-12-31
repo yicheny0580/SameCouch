@@ -44,6 +44,7 @@ const timeSensitive = new Set<Operation['kind']>([
   'skip',
   'rate',
   'continue',
+  'stay',
   'couch',
   'lock',
 ])
@@ -59,6 +60,11 @@ function validSnapshot(room: Room, seq: number, time: number, creator?: string) 
   if (!creator || room.rev >= seq || room.episode > room.rev || room.seekRev > room.rev)
     return false
   if (room.anchor && (room.anchor.rev > room.rev || room.anchor.anchorServerTime > time))
+    return false
+  if (
+    room.idleSince !== undefined &&
+    (room.idleSince > time || !room.anchor || room.anchor.playing)
+  )
     return false
   // Without a creator or an ordered departure timestamp, a restored lock
   // would have neither an authorized controller nor an expiry deadline.
@@ -242,7 +248,7 @@ export class Transport implements RoomTransport {
         anchor: {
           ...anchor,
           playing: false,
-          anchorServerTime: at,
+          anchorServerTime: anchor.playing ? at : anchor.anchorServerTime,
           anchorMediaTime: position(anchor, at),
         },
       }
@@ -375,6 +381,7 @@ export class Transport implements RoomTransport {
     const decoded = payloadSchema.safeParse(message.data)
     if (!decoded.success) return
     const { from, host, seq, time, replay } = message
+    const stamp = { from, host, seq, time, creatorId: this.client.creatorId }
     const data = decoded.data
     if (!replay && this.ready) {
       this.lastServerTime = time
@@ -391,6 +398,13 @@ export class Transport implements RoomTransport {
         reaction: data.type === 'reaction',
       }
       this.chat = [...this.chat, item].sort((a, b) => a.seq - b.seq).slice(-50)
+      // A live message renews a stopped room on its existing relay stamp.
+      // Queue it during snapshot recovery just like an explicit Stay click.
+      if (!replay && this.state === 'online') {
+        const before = this.room
+        this.order({ stamp, id: 'social/' + seq, op: { kind: 'stay' }, roster: this.peers })
+        if (this.room !== before) return
+      }
       this.callbacks.update(this.room)
       return
     }
@@ -415,8 +429,10 @@ export class Transport implements RoomTransport {
       return
     }
     if (data.op.kind === 'hello') this.recovering.delete(from)
-    const stamp = { from, host, seq, time, creatorId: this.client.creatorId }
-    const tx = { id: data.id, op: data.op, stamp, roster: this.peers }
+    this.order({ id: data.id, op: data.op, stamp, roster: this.peers })
+  }
+
+  private order(tx: Tx) {
     if (!this.ready) {
       if (this.untilSync.length >= 128) {
         // The next reply must include all prior commands. Discard the old token and

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ToolbarClick } from '../shared'
 import { currentTab, type ActiveTab } from './api'
 
-async function closePanel(windowId: number) {
+export async function closePanel(windowId: number) {
   // A test window or a directly opened extension tab must never close a panel.
   if (await chrome.tabs.getCurrent()) return
   if (chrome.sidePanel.close) await chrome.sidePanel.close({ windowId })

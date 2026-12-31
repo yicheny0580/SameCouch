@@ -19,7 +19,7 @@ export function Invite({ session: s, run }: Controls) {
   }
   return (
     <>
-      <div className="invite-controls ml-auto flex items-center gap-1">
+      <div className="invite-controls flex items-center gap-1">
         <button className="quiet" onClick={() => void copy()} title="Copy private invite link">
           {copied ? <Check size={14} /> : <Link2 size={14} />}
           {copied ? 'Copied' : 'Copy invite'}

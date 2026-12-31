@@ -155,6 +155,9 @@ async function inject(tabId: number, roomId: string): Promise<Input> {
 
 export async function route(msg: RouterMessage, deliver: (input: Input) => Promise<void>) {
   switch (msg.type) {
+    case 'idle-warning':
+      await chrome.action.setBadgeText({ text: msg.on ? '!' : '' })
+      break
     case 'discovery':
       await chrome.tabs.sendMessage(msg.tabId, { to: 'driver', type: msg.action }).catch(() => {})
       break

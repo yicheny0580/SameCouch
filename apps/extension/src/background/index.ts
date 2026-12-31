@@ -37,6 +37,12 @@ async function ensure() {
   await creating
 }
 async function deliver(input: Input) {
+  if (input.type === 'panel' && input.intent.action === 'highlight') {
+    // Pointer and focus events can arrive after Exit. A preview only makes
+    // sense in a live picker, so never start or retain a worker for it.
+    if (!closing) await chrome.runtime.sendMessage({ to: 'engine', input }).catch(() => {})
+    return
+  }
   if (input.type === 'panel') lastPanelRequest = Date.now()
   if (
     input.type === 'panel' &&
@@ -89,7 +95,11 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, reply) => {
   if (raw.to === 'router' && sender.url === offscreen && 'type' in raw) {
     if (raw.type === 'boot') operation = restore()
     else if (raw.type === 'idle') operation = releaseWhenIdle()
-    else if (raw.type === 'engine-error') operation = chrome.offscreen.closeDocument()
+    else if (raw.type === 'engine-error')
+      operation = Promise.all([
+        chrome.action.setBadgeText({ text: '' }),
+        chrome.offscreen.closeDocument(),
+      ])
     else operation = route(raw as RouterMessage, deliver)
   } else if (raw.to === 'sw' && 'type' in raw) {
     if (raw.type === 'access' && path === panel) {

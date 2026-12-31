@@ -102,6 +102,10 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D258–D260](decisions/16-side-panel.md) cover the installed version, the second toolbar click and embedded site prompts.
 
+## Leaving a room and idle cleanup
+
+[D261–D268](decisions/17-room-lifetime.md) cover exit, the last-minute warning, room activity, bounded retries and how to test those rules.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.

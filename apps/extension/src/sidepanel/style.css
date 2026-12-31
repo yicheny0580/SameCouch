@@ -219,13 +219,14 @@ header {
 .link:hover {
   text-decoration: underline;
 }
-.invite-controls {
+.leave {
   margin-right: -5px;
 }
 .invite-controls .quiet {
   color: var(--ink);
 }
 .invite-detail {
+  order: 1;
   display: grid;
   width: 100%;
   gap: 10px;
@@ -519,9 +520,9 @@ header {
 }
 footer {
   padding: 8px 0 12px;
-  margin: 0 -5px;
+  margin-left: -5px;
 }
-footer .leave:hover {
+.quiet.leave:hover {
   color: var(--danger);
 }
 @media (max-width: 320px) {
