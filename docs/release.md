@@ -90,6 +90,24 @@ Keep [weekly Dependabot updates](../.github/dependabot.yml), security alerts, se
 
 The repository needs its full history and tags. If you have just made an independent copy, check that the current `vX.Y.Z` tag belongs to your history and that the [changelog](../CHANGELOG.md) starts with the version in [package.json](../package.json). For a copy without that tag, verify the release notes for your current code and use the [manual release procedure](#recover-a-failed-release) to publish the current version before requesting a bump.
 
+### Start from the command line
+
+Use a clean, up-to-date `main` with the pinned dependencies, a single GitHub origin and a signed-in GitHub CLI with permission to run and approve workflows and merge. Allow Actions to create pull requests. Replace the example with the next exact patch, minor or major version. Choose **one** publishing option after checking the preview.
+
+```sh
+node scripts/ship.ts 0.2.4
+node scripts/ship.ts 0.2.4 --github
+node scripts/ship.ts 0.2.4 --submit
+```
+
+- With no flag, [the command](../scripts/ship.ts) prints release notes in a temporary local clone. It does not contact GitHub.
+- `--github` runs Prepare release, compares the generated tree with the local preview, approves the matching bot workflow if required and waits for `verify`. It fast-forwards the tested single commit under the [normal branch rules](../CONTRIBUTING.md) and waits for the verified public download.
+- `--submit` runs the entire GitHub path and then requests Chrome Web Store review of that same revision. Complete the [Store checks](store.md#before-submission) first. Approval by Google will publish the update. To review the public ZIP first, use `--github` and the [separate submission command](store.md#chrome-web-store-workflow) later.
+
+Keep the terminal open. Each [workflow dispatch](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event) returns a run ID. The command prints its link and waits up to 300 polls, eight seconds apart. It stops on unexpected changes or errors and never retries writes. If interrupted, inspect the last run and the PR, release or Store status before [resuming manually](#recover-a-failed-release). Local files stay untouched. Use `git pull --ff-only` to bring the new version into your checkout.
+
+### Step through a release manually
+
 1. Run [Prepare release](../.github/workflows/prepare-release.yml) from `main`. Choose `patch`, `minor` or `major`. For example, `gh workflow run prepare-release.yml --ref main -f bump=patch`. Allow GitHub Actions to create pull requests in the repository's Actions settings.
 2. Review the generated PR. The [generator](../scripts/prepare-release.ts) updates both manifests and prepends a section to `CHANGELOG.md`. [git-cliff](../cliff.toml) groups merged titles since the previous `vX.Y.Z` tag and links to full commits. The first entry covers the available trunk history. Earlier Store tags do not mark GitHub releases. Keep the notes concise and correct for readers.
 3. Approve the PR workflow run if GitHub requests it for a bot-created PR. If main advances, regenerate the PR to include the new changes. A stale release branch is never overwritten. Close its PR and delete that branch before preparing the same version again.

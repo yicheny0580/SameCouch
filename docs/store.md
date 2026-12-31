@@ -36,6 +36,8 @@ Share the enrollment link only in the confidential [Test instructions](https://d
 
 ## Chrome Web Store workflow
 
+To ship a new version end to end, use the [release command](release.md#start-from-the-command-line) with `--submit`. For an existing public release or a status check, use the commands below.
+
 Run [Chrome Web Store](../.github/workflows/store.yml) from a checkout of this repository with the GitHub CLI. The [workflow run](https://github.com/yicheny0580/SameCouch/actions/workflows/store.yml) reports the result. A dispatch alone confirms only that GitHub queued the work.
 
 | Task                                  | Command                                                                     | Google access                                                                                                                       |

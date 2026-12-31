@@ -90,6 +90,10 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D247–D251](decisions/13-verification.md) cover the browser runners, lab dependencies, version-only changes, local checks and native panel input.
 
+## Release command
+
+[D252–D254](decisions/14-release-command.md) cover version selection, checking the generated PR and handling an interrupted submission.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.

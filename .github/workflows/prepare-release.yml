@@ -8,6 +8,12 @@ on:
         required: true
         default: patch
         options: [patch, minor, major]
+      expected_sha:
+        description: Optional exact main commit for the release command
+        type: string
+      version:
+        description: Optional exact version after applying the increment
+        type: string
 
 concurrency: prepare-release
 permissions: {}
@@ -32,8 +38,18 @@ jobs:
       - name: Prepare version and changelog
         env:
           BUMP: ${{ inputs.bump }}
+          BASE: ${{ inputs.expected_sha }}
+          VERSION: ${{ inputs.version }}
         run: |
+          if [[ -n "$BASE" && "$BASE" != "$GITHUB_SHA" ]]; then
+            echo '::error::The selected main revision changed.'
+            exit 1
+          fi
           pnpm release:prepare "$BUMP"
+          if [[ -n "$VERSION" && "$VERSION" != "$(jq -er .version package.json)" ]]; then
+            echo '::error::Unexpected generated version.'
+            exit 1
+          fi
           node_modules/.bin/prettier --check CHANGELOG.md package.json apps/extension/package.json
           git add -- CHANGELOG.md package.json apps/extension/package.json
           git diff --cached --check

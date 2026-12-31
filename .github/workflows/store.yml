@@ -12,6 +12,9 @@ on:
       version:
         description: Pin the latest GitHub release, e.g. 0.2.3. Required for submit.
         type: string
+      expected_sha:
+        description: Optional exact main and release commit for the release command
+        type: string
 
 concurrency: chrome-web-store
 permissions: {}
@@ -39,6 +42,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
           OPERATION: ${{ inputs.operation }}
+          EXPECTED: ${{ inputs.expected_sha }}
         run: |
           set -euo pipefail
           if [[ "$OPERATION" == 'submit' && -z "$VERSION" ]]; then
@@ -56,6 +60,10 @@ jobs:
             exit 1
           fi
           revision=$(git rev-parse --verify "refs/tags/v$version^{commit}")
+          if [[ -n "$EXPECTED" && ( "$revision" != "$EXPECTED" || "$GITHUB_SHA" != "$EXPECTED" ) ]]; then
+            echo '::error::The selected release must still be the current main revision.'
+            exit 1
+          fi
           git merge-base --is-ancestor "$revision" "$GITHUB_SHA"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "revision=$revision" >> "$GITHUB_OUTPUT"

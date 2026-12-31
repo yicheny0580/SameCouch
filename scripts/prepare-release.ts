@@ -29,7 +29,11 @@ export function nextVersion(current: string, bump: string) {
   return parts.map((value, i) => (i < index ? value : i === index ? value + 1 : 0)).join('.')
 }
 
-export async function prepareRelease(bump: string, cwd = process.cwd()) {
+export async function prepareRelease(
+  bump: string,
+  cwd = process.cwd(),
+  repository = process.env.GITHUB_REPOSITORY ?? 'yicheny0580/SameCouch',
+) {
   const manifests = ['package.json', 'apps/extension/package.json'].map((file) => {
     const path = resolve(cwd, file)
     const data = JSON.parse(readFileSync(path, 'utf8')) as { version: string }
@@ -51,7 +55,6 @@ export async function prepareRelease(bump: string, cwd = process.cwd()) {
       throw new Error('Wait for the current release tag before preparing another version.')
   }
 
-  const repository = process.env.GITHUB_REPOSITORY ?? 'yicheny0580/SameCouch'
   if (!/^[a-zA-Z0-9-]+\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(repository))
     throw new Error('Invalid GitHub repository name.')
   const { runGitCliff } = await import('git-cliff')
