@@ -5,18 +5,23 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Access } from './access'
 
 const create = vi.fn(async () => ({ id: 42 }))
+const query = vi.fn(async () => [{ id: 7, windowId: 5 }])
+const get = vi.fn(async () => ({ id: 7, windowId: 5 }))
+const update = vi.fn(async () => ({}))
 const check = vi.fn(async () => false)
 const onUpdated = { addListener: vi.fn(), removeListener: vi.fn() }
 const onRemoved = { addListener: vi.fn(), removeListener: vi.fn() }
 beforeEach(() => {
   vi.clearAllMocks()
   check.mockResolvedValue(false)
+  query.mockResolvedValue([{ id: 7, windowId: 5 }])
+  get.mockResolvedValue({ id: 7, windowId: 5 })
   vi.stubGlobal('SAMECOUCH_LOCAL', false)
   vi.stubGlobal('SAMECOUCH_JOIN', 'https://join.example.invalid')
   vi.stubGlobal('SAMECOUCH_RELAY', 'wss://relay.example.invalid')
   vi.stubGlobal('chrome', {
     runtime: { sendMessage: check },
-    tabs: { create, onUpdated, onRemoved },
+    tabs: { create, query, get, update, onUpdated, onRemoved },
   })
 })
 afterEach(() => {
@@ -45,12 +50,55 @@ it('offers sign-in only when needed and rechecks the login tab without sending a
   act(() => updated(8, { status: 'complete' }))
   act(() => updated(42, { status: 'loading' }))
   expect(check).toHaveBeenCalledTimes(2)
+  query.mockResolvedValue([{ id: 42, windowId: 5 }])
   check.mockResolvedValue(true)
   act(() => updated(42, { status: 'complete' }))
   expect(await screen.findByText('Create room')).toBeTruthy()
+  expect(update).toHaveBeenCalledExactlyOnceWith(7, { active: true })
+  // Revisiting the account page later must not switch the user back again.
+  const revisit = onUpdated.addListener.mock.calls.at(-1)?.[0] as typeof updated
+  await act(async () => revisit(42, { status: 'complete' }))
+  expect(check).toHaveBeenCalledTimes(4)
+  expect(update).toHaveBeenCalledTimes(1)
   view.unmount()
   expect(onUpdated.removeListener).toHaveBeenCalledWith(updated)
 })
+it.each(['switched', 'moved', 'closed'])(
+  'leaves focus alone when the original tab was %s',
+  async (reason) => {
+    render(<Access>Ready</Access>)
+    fireEvent.click(await screen.findByText('Sign in'))
+    await waitFor(() => expect(check).toHaveBeenCalledTimes(2))
+    query.mockResolvedValue([{ id: reason === 'switched' ? 19 : 42, windowId: 5 }])
+    if (reason === 'closed') get.mockRejectedValueOnce(new Error('No tab'))
+    if (reason === 'moved') get.mockResolvedValue({ id: 7, windowId: 9 })
+    check.mockResolvedValue(true)
+    fireEvent.click(screen.getByText('Check again'))
+    expect(await screen.findByText('Ready')).toBeTruthy()
+    expect(update).not.toHaveBeenCalled()
+  },
+)
+
+it('rechecks the cookie if login finishes during an older probe', async () => {
+  let finish!: (result: boolean) => void
+  const pending = new Promise<boolean>((resolve) => {
+    finish = resolve
+  })
+  check.mockResolvedValueOnce(false).mockReturnValueOnce(pending).mockResolvedValueOnce(true)
+  render(<Access>Ready</Access>)
+  fireEvent.click(await screen.findByText('Sign in'))
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(2))
+  const updated = onUpdated.addListener.mock.calls.at(-1)?.[0] as (
+    id: number,
+    changes: object,
+  ) => void
+  act(() => updated(42, { status: 'complete' }))
+  expect(check).toHaveBeenCalledTimes(2)
+  finish(false)
+  expect(await screen.findByText('Ready')).toBeTruthy()
+  expect(check).toHaveBeenCalledTimes(3)
+})
+
 it('offers manual recovery if a sign-in tab is gone or an existing session expires', async () => {
   render(<Access reconnecting />)
   fireEvent.click(await screen.findByText('Sign in'))

@@ -90,6 +90,7 @@ function frameHosts(): string[] {
         if (
           src &&
           ['https:', 'http:'].includes(src.protocol) &&
+          !src.hostname.includes('*') &&
           src.origin !== location.origin &&
           src.origin !== 'https://imasdk.googleapis.com'
         )
@@ -137,7 +138,13 @@ async function inject(tabId: number, roomId: string): Promise<Input> {
     })
     result.documents = injected.map((frame) => frame.documentId)
   } catch {
-    result.error = 'Open a video page, click the SameCouch toolbar icon on that tab and try again.'
+    // A navigating or closed document also rejects executeScript. Only
+    // suggest another grant if Chrome is actually withholding the page.
+    const tab = await chrome.tabs.get(tabId).catch(() => undefined)
+    if (!tab) result.error = 'Video tab closed. Choose another video.'
+    else if (tab.status === 'loading') result.error = 'The video page is still loading.'
+    else if (!tab.url) result.error = 'Click the SameCouch toolbar icon on the video tab.'
+    else result.error = 'Can’t reach the player. Try again when the video is ready.'
   }
   return result
 }

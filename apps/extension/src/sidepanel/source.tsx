@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useActiveTab } from './active-tab'
 import { ExternalLink, MonitorPlay, Unplug } from 'lucide-react'
 import { canControl, hasOtherPlayer } from '@samecouch/sync-core/room'
 import { keyFor } from '../shared'
@@ -6,42 +7,12 @@ import { currentTab, requestHost, type VideoTab } from './api'
 import { Switch, type Controls } from './common'
 import { localHint, Picker, roomHint } from './picker'
 
-function useActiveTab() {
-  const [activeTab, set] = useState<VideoTab>()
-  useEffect(() => {
-    let latest = 0
-    function refresh() {
-      const request = ++latest
-      void currentTab().then((tab) => {
-        if (latest === request) set(tab)
-      })
-    }
-    function updated(_id: number, changes: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) {
-      if (tab.active && (changes.url || changes.status === 'complete')) refresh()
-    }
-    function toolbar(message: { to?: string }, sender: chrome.runtime.MessageSender) {
-      if (sender.id === chrome.runtime.id && !sender.tab && message?.to === 'picker') refresh()
-    }
-    refresh()
-    chrome.tabs.onActivated.addListener(refresh)
-    chrome.tabs.onUpdated.addListener(updated)
-    chrome.runtime.onMessage.addListener(toolbar)
-    return () => {
-      latest++
-      chrome.tabs.onActivated.removeListener(refresh)
-      chrome.tabs.onUpdated.removeListener(updated)
-      chrome.runtime.onMessage.removeListener(toolbar)
-    }
-  }, [])
-  return activeTab
-}
-
 export function Attachment({ session: s, run }: Controls) {
   const chooseButton = useRef<HTMLButtonElement>(null)
   const [manual, setManual] = useState(false)
   const [mode, setMode] = useState<boolean>()
   const [warning, setWarning] = useState('')
-  const tab = useActiveTab()
+  const tab = useActiveTab()?.video
   const selected = s.selected
   const { anchor, episode } = s.room
   const allowed = canControl(s.room, s.host)
@@ -72,7 +43,7 @@ export function Attachment({ session: s, run }: Controls) {
     setWarning('')
     setManual(choose)
     setMode(publish)
-    const targetTab = target ?? (await currentTab())
+    const targetTab = target ?? (await currentTab()).video
     if (choose && !targetTab.page && !target) return
     if (targetTab.tabId < 0) {
       setWarning('Select a video tab.')
@@ -101,7 +72,7 @@ export function Attachment({ session: s, run }: Controls) {
         )
       } else setWarning('Access declined. Choose another player or retry.')
     } catch {
-      setWarning('Click SameCouch in the video tab’s toolbar, then retry.')
+      setWarning('Chrome couldn’t grant access to this player. Try again.')
     }
   }
   const stopSearch = (action: 'collapse' | 'cancel') => {
@@ -114,6 +85,7 @@ export function Attachment({ session: s, run }: Controls) {
   }
   const canStart = canChoose && !s.opening && (!selected || different)
   const busy = !canPlay || s.searching || s.sharing
+  const notice = warning || s.detail || (!s.proposed && !s.opening && s.notice)
   const primary = 'button primary grow'
   const open = destination && (
     <button
@@ -131,7 +103,7 @@ export function Attachment({ session: s, run }: Controls) {
           : 'Reopen and sync'}
     </button>
   )
-  const useTab = !missingAccess && (
+  const useTab = tab?.page && (
     <button
       className={preferNew || preferOpen ? 'link' : primary}
       data-testid="share"
@@ -147,7 +119,7 @@ export function Attachment({ session: s, run }: Controls) {
             : 'Attach my video'}
     </button>
   )
-  const newVideo = allowed && !share && !missingAccess && (
+  const newVideo = allowed && !share && tab?.page && (
     <button
       className={preferNew ? primary : 'link'}
       data-testid="share-new"
@@ -212,8 +184,12 @@ export function Attachment({ session: s, run }: Controls) {
           </span>
         )}
         {!selected && !picker && canStart && (preferOpen ? open : preferNew ? newVideo : useTab)}
-        {!selected && !picker && canStart && missingAccess && !preferOpen && (
-          <p className="hint grow">Click SameCouch in the toolbar on the video tab.</p>
+        {!selected && !picker && canStart && missingAccess && !preferOpen && !notice && (
+          <p className="hint grow">
+            {!anchor && !allowed
+              ? 'Waiting for the host to share a video.'
+              : 'To use a video, click SameCouch in the toolbar on the video tab.'}
+          </p>
         )}
         {picker && !selected && <strong className="grow">Choose video</strong>}
         {canChoose && (
@@ -270,7 +246,7 @@ export function Attachment({ session: s, run }: Controls) {
           {preferNew ? useTab : newVideo}
         </div>
       )}
-      {!anchor && !selected && !picker && !missingAccess && (
+      {!anchor && !selected && !picker && tab?.page && (
         <p className="hint">
           {allowed
             ? 'Shares the page title and link with the room.'
@@ -313,9 +289,9 @@ export function Attachment({ session: s, run }: Controls) {
           </button>
         </div>
       )}
-      {warning || s.detail || (s.notice && !s.proposed && !s.opening) ? (
+      {notice ? (
         <p className="notice" role="status">
-          {warning || s.detail || s.notice}
+          {notice}
         </p>
       ) : selected && s.syncIssue && canPlay && !picker && !different ? (
         <div role="status" className="hint flex flex-wrap items-center justify-between gap-1">

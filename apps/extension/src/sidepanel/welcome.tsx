@@ -2,13 +2,16 @@ import { useEffect, useState } from 'react'
 import type { PanelState, VideoPage } from '../shared'
 import type { Run } from './common'
 import { currentTab } from './api'
+import { useActiveTab } from './active-tab'
+import { SiteAccess } from './site-access'
 
 declare const SAMECOUCH_JOIN: string
 
 export function Welcome({ state, run }: { state: PanelState; run: Run }) {
   const [name, setName] = useState('')
   const [invite, setInvite] = useState('')
-  const [warning, warn] = useState('')
+  const tab = useActiveTab()
+  const [changed, warn] = useState<typeof tab>()
   useEffect(() => {
     void chrome.storage.local.get('nickname').then(({ nickname }) => {
       if (typeof nickname === 'string') setName((value) => value || nickname)
@@ -24,9 +27,12 @@ export function Welcome({ state, run }: { state: PanelState; run: Run }) {
     )
   }
   async function share() {
-    const { tabId, page } = await currentTab()
-    if (!page || tabId < 0) {
-      warn('Click SameCouch in the toolbar on your video tab first.')
+    const {
+      video: { tabId, page },
+      origin,
+    } = await currentTab()
+    if (!page || tabId !== tab?.video.tabId || page !== tab.video.page || origin !== tab.origin) {
+      warn(tab)
       return
     }
     enter(true, { tabId, page })
@@ -50,29 +56,38 @@ export function Welcome({ state, run }: { state: PanelState; run: Run }) {
             onChange={(e) => setName(e.target.value)}
           />
         </label>
-        <button
-          data-testid="create-share"
-          disabled={state.busy}
-          className="button primary w-full"
-          type="button"
-          onClick={() => void share()}
-        >
-          Create room and share video
-        </button>
-        {warning && (
+        {tab?.video.page && (
+          <button
+            data-testid="create-share"
+            disabled={state.busy}
+            className="button primary w-full"
+            type="button"
+            onClick={() => void share()}
+          >
+            Create room and share video
+          </button>
+        )}
+        {tab && changed === tab && (
           <p role="status" className="notice">
-            {warning}
+            The tab changed. Check the video and try again.
           </p>
         )}
         <button
           data-testid="create"
-          disabled={state.busy}
-          className="quiet w-full mt-1"
+          disabled={state.busy || !tab}
+          className={tab?.video.page ? 'quiet w-full mt-1' : 'button primary w-full'}
           type="button"
           onClick={() => enter(true)}
         >
-          Create empty room
+          {tab?.video.page ? 'Create empty room' : 'Create room'}
         </button>
+        {tab?.origin ? (
+          <SiteAccess url={tab.origin} />
+        ) : (
+          tab && (
+            <p className="hint mt-2">To include a video, click SameCouch in that tab’s toolbar.</p>
+          )
+        )}
         <hr />
         <label htmlFor="invite-field">Invite link or code</label>
         <div className="flex gap-2">

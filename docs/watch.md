@@ -8,7 +8,7 @@ Use Chrome 126 or newer on a computer. Everyone needs a playable copy of the vid
 
 1. Ask the service owner to [add your Google address](access.md#change-who-can-use-the-service). Use the same Chrome profile for sign-in and playback.
 2. If the owner shared an available unlisted Chrome Web Store listing, install from that link. Otherwise [install the public release ZIP](release.md#install-the-github-release). Use one copy of the extension in each profile.
-3. On the **video tab**, open SameCouch from the Chrome toolbar. Choose **Sign in** if prompted. Select the Google account the owner invited, then return to the video. Use **Check again** if the panel still asks you to sign in.
+3. On the **video tab**, open SameCouch from the Chrome toolbar. Choose **Sign in** if prompted. Select the Google account the owner invited. If you stay on the sign-in tab, SameCouch returns to your video. If you switched away, return when you're ready. Use **Check again** if the panel still asks you to sign in.
 
 You stay signed in for up to 180 days across rooms in this Chrome profile. [Sign out](access.md#sign-in) when you finish on a shared computer. A room link contains the key to that room. Send it directly to the people you trust.
 
@@ -17,6 +17,10 @@ You stay signed in for up to 180 days across rooms in this Chrome profile. [Sign
 Use the same build as your friends for consistent pause behavior. The current development build changes two picker labels from version 0.2.0. [See what each choice does](#choose-a-video).
 
 **Host.** Check the video’s page title and address. Open SameCouch from that tab, enter a nickname and choose **Create room and share video**. Choose **Copy invite** and send the whole link privately. If you want to pick the video later, choose **Create empty room**.
+
+If you see **Create room** by itself, you can start immediately without a video. To share now, click the SameCouch toolbar icon on your video tab. The panel updates automatically.
+
+Chrome normally gives access to one tab. Refreshing that site keeps access. Opening another tab, even on the same site, can require another click. Choose **Always allow access to…** and confirm the site in Chrome to skip that click on future tabs. You still decide what to share. Remove access in Chrome under **Extensions → Manage extensions → SameCouch → Details → Site access**.
 
 **Guest.** Open the invitation and choose **Join room**, or paste it under **Invite link or code** and choose **Join**. If asked to sign in, keep the invite tab open and return there to finish. Choose **Open and sync** to use the shared link. If Chrome needs site access, click SameCouch in the new tab’s toolbar. To use another copy of the same episode, open it, click the toolbar icon and choose **Attach my video**.
 
@@ -75,14 +79,14 @@ Use two profiles or two computers. Start with the default settings. **Host-only 
 
 ## While watching
 
-| Goal                    | What to do                                                                                                                                                                                                                                                             |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wait for a friend       | Leave **Couch mode** on. Buffering and detected ads pause the room. A deliberate pause stays in effect after the wait. **Continue now** releases current waits.                                                                                                        |
-| Let others keep playing | Turn **Couch mode** off for solo catch-up. This changes the setting for the whole room.                                                                                                                                                                                |
-| Change only your player | Open another copy, click the toolbar icon and choose **Match room time**. If you have no player yet, use **Attach my video**. **Detach** lets you stay in the room without a player.                                                                                   |
-| Change the shared video | Choose **Set room video** on the new tab or in **Choose video**. If you have no connected player, choose **Share current video** or **Share new video**.                                                                                                               |
-| Follow a series         | Each viewer can enable **Follow this series** to share the next title and link. A recognized next episode waits for everyone to finish or agree. Confirm ambiguous matches. **Player settings → Allow site access on…** grants browser access to that site separately. |
-| End your participation  | **Leave room** clears this room from your profile. Closing a tab or the panel keeps you in the room. [Sign out](access.md#sign-in) ends your account session in this profile.                                                                                          |
+| Goal                    | What to do                                                                                                                                                                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Wait for a friend       | Leave **Couch mode** on. Buffering and detected ads pause the room. A deliberate pause stays in effect after the wait. **Continue now** releases current waits.                                                                                                          |
+| Let others keep playing | Turn **Couch mode** off for solo catch-up. This changes the setting for the whole room.                                                                                                                                                                                  |
+| Change only your player | Open another copy, click the toolbar icon and choose **Match room time**. If you have no player yet, use **Attach my video**. **Detach** lets you stay in the room without a player.                                                                                     |
+| Change the shared video | Choose **Set room video** on the new tab or in **Choose video**. If you have no connected player, choose **Share current video** or **Share new video**.                                                                                                                 |
+| Follow a series         | Each viewer can enable **Follow this series** to share the next title and link. A recognized next episode waits for everyone to finish or agree. Confirm ambiguous matches. **Player settings → Always allow access to…** grants browser access to that site separately. |
+| End your participation  | **Leave room** clears this room from your profile. Closing a tab or the panel keeps you in the room. [Sign out](access.md#sign-in) ends your account session in this profile.                                                                                            |
 
 ### When your video falls behind
 

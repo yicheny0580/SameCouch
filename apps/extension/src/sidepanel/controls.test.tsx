@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import { fireEvent, screen, waitFor } from '@testing-library/dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initialRoom } from '@samecouch/sync-core/room'
@@ -13,6 +13,11 @@ import { formatTime } from './api'
 
 const set = vi.fn()
 const request = vi.fn()
+const contains = vi.fn<() => Promise<boolean>>()
+const activated = { addListener: vi.fn(), removeListener: vi.fn() }
+const granted = { addListener: vi.fn(), removeListener: vi.fn() }
+const revoked = { addListener: vi.fn(), removeListener: vi.fn() }
+const messages = { addListener: vi.fn(), removeListener: vi.fn() }
 const tabs = vi.fn<() => Promise<Partial<chrome.tabs.Tab>[]>>()
 const run = vi.fn<(intent: Intent) => void>()
 const media = {
@@ -82,20 +87,22 @@ function sample(): SessionView {
 
 beforeEach(() => {
   tabs.mockResolvedValue([{ id: 10, index: 0, url: media.mediaUrl }])
+  contains.mockResolvedValue(false)
   vi.stubGlobal('SAMECOUCH_LOCAL', false)
+  vi.stubGlobal('SAMECOUCH_RELAY', 'wss://relay.watch')
   vi.stubGlobal('SAMECOUCH_JOIN', 'https://join.watch')
   vi.stubGlobal('chrome', {
     storage: { local: { get: async () => ({}), set } },
-    permissions: { request },
+    permissions: { request, contains, onAdded: granted, onRemoved: revoked },
     tabs: {
       query: tabs,
       update: vi.fn().mockResolvedValue({}),
-      onActivated: { addListener: vi.fn(), removeListener: vi.fn() },
+      onActivated: activated,
       onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
       onRemoved: { addListener: vi.fn(), removeListener: vi.fn() },
       onMoved: { addListener: vi.fn(), removeListener: vi.fn() },
     },
-    runtime: { onMessage: { addListener: vi.fn(), removeListener: vi.fn() } },
+    runtime: { id: 'extension', onMessage: messages },
   })
 })
 afterEach(() => {
@@ -250,7 +257,7 @@ describe('panel controls', () => {
     s.presence = 'waiting'
     s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: true }
     render(<Attachment session={s} run={run} />)
-    const button = screen.getByRole('button', { name: 'Attach my video' })
+    const button = await screen.findByRole('button', { name: 'Attach my video' })
     await waitFor(() => expect(button.hasAttribute('disabled')).toBeFalsy())
     expect(button.classList.contains('primary')).toBe(true)
     fireEvent.click(button)
@@ -274,7 +281,7 @@ describe('panel controls', () => {
     expect(screen.queryByText('Episode 1')).toBeNull()
     expect(screen.queryByRole('slider')).toBeNull()
     expect(screen.getByRole('button', { name: 'Choose video' }).textContent).toBe('Choose video')
-    fireEvent.click(screen.getByRole('button', { name: 'Share current video' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Share current video' }))
     await waitFor(() =>
       expect(run).toHaveBeenCalledExactlyOnceWith({
         action: 'share',
@@ -371,7 +378,7 @@ describe('panel controls', () => {
     tabs.mockResolvedValue([{ id: 10, url: media.mediaUrl }])
     render(<Welcome run={run} state={{ to: 'panel', sessions: [], busy: false }} />)
     expect(screen.getByText(/video title and link/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Create room and share video' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Create room and share video' }))
     await waitFor(() =>
       expect(run).toHaveBeenCalledExactlyOnceWith({
         action: 'create',
@@ -379,6 +386,104 @@ describe('panel controls', () => {
         video: { tabId: 10, page: media.mediaId },
       }),
     )
+  })
+
+  it.each([
+    undefined,
+    'chrome://newtab/',
+    'https://join.watch/',
+    'https://relay.watch/account',
+    'https://chromewebstore.google.com/detail/test',
+    'https://*.example/watch',
+  ])('can create without sharing an unavailable page (%s)', async (url) => {
+    tabs.mockResolvedValue([{ id: 11, url }])
+    render(<Welcome run={run} state={{ to: 'panel', sessions: [], busy: false }} />)
+    const create = await screen.findByRole('button', { name: 'Create room' })
+    expect(screen.queryByTestId('create-share')).toBeNull()
+    expect(screen.queryByTestId('site-access')).toBeNull()
+    fireEvent.click(create)
+    expect(run).toHaveBeenCalledExactlyOnceWith({
+      action: 'create',
+      name: 'Guest',
+      video: undefined,
+    })
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('follows a toolbar grant and revocation without sharing or losing the draft', async () => {
+    tabs.mockResolvedValue([{ id: 11 }])
+    render(<Welcome run={run} state={{ to: 'panel', sessions: [], busy: false }} />)
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Sam' } })
+    await screen.findByRole('button', { name: 'Create room' })
+    const notify = messages.addListener.mock.calls[0]?.[0] as (
+      message: object,
+      sender: object,
+    ) => void
+    tabs.mockResolvedValue([{ id: 11, url: media.mediaUrl }])
+    act(() => notify({ to: 'picker' }, { id: 'extension', tab: { id: 11 } }))
+    expect(tabs).toHaveBeenCalledTimes(1)
+    act(() => notify({ to: 'picker' }, { id: 'extension' }))
+    await screen.findByTestId('create-share')
+    tabs.mockResolvedValue([{ id: 11 }])
+    const removed = revoked.addListener.mock.calls[0]?.[0] as () => void
+    act(() => removed())
+    await screen.findByRole('button', { name: 'Create room' })
+    expect(screen.getByDisplayValue('Sam')).toBeTruthy()
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('ignores late answers from the previous tab and rechecks a share at click time', async () => {
+    let finish!: (tabs: Partial<chrome.tabs.Tab>[]) => void
+    tabs.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    render(<Welcome run={run} state={{ to: 'panel', sessions: [], busy: false }} />)
+    const refresh = activated.addListener.mock.calls[0]?.[0] as () => void
+    act(() => refresh())
+    const share = await screen.findByTestId('create-share')
+    await act(async () => finish([{ id: 8 }]))
+    expect(screen.getByTestId('create-share')).toBe(share)
+    tabs.mockResolvedValue([{ id: 12, url: media.mediaUrl }])
+    fireEvent.click(share)
+    await screen.findByText(/tab changed/i)
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('only asks for the real site on request and keeps one-time use on denial', async () => {
+    tabs.mockResolvedValue([{ id: 10, url: 'https://youtu.be/abcdefghijk?other=ignored' }])
+    request.mockResolvedValueOnce(false)
+    render(<Welcome run={run} state={{ to: 'panel', sessions: [], busy: false }} />)
+    const allow = await screen.findByRole('button', { name: 'Always allow access to youtu.be' })
+    expect(request).not.toHaveBeenCalled()
+    fireEvent.click(allow)
+    expect(request).toHaveBeenCalledExactlyOnceWith({ origins: ['https://youtu.be/*'] })
+    await screen.findByText(/temporary/i)
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('create-share'))
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledExactlyOnceWith({
+        action: 'create',
+        name: 'Guest',
+        video: { tabId: 10, page: media.mediaId },
+      }),
+    )
+  })
+
+  it('removes the site prompt after approval and on later visits', async () => {
+    request.mockResolvedValueOnce(true)
+    const view = render(<Welcome run={run} state={{ to: 'panel', sessions: [], busy: false }} />)
+    fireEvent.click(await screen.findByTestId('site-access'))
+    await waitFor(() => expect(screen.queryByTestId('site-access')).toBeNull())
+    expect(run).not.toHaveBeenCalled()
+    view.unmount()
+    contains.mockResolvedValue(true)
+    render(<Welcome run={run} state={{ to: 'panel', sessions: [], busy: false }} />)
+    await screen.findByTestId('create-share')
+    await waitFor(() => expect(contains).toHaveBeenCalledTimes(2))
+    expect(screen.queryByTestId('site-access')).toBeNull()
+    expect(request).toHaveBeenCalledTimes(1)
   })
 
   it('saves only a nickname and dispatches the trimmed invite once', () => {
@@ -396,6 +501,29 @@ describe('panel controls', () => {
       value: 'private-link',
     })
     expect(set).toHaveBeenCalledExactlyOnceWith({ nickname: 'Mia' })
+  })
+
+  it('gives one specific recovery action while an unavailable tab is loading', async () => {
+    tabs.mockResolvedValue([{ id: 10 }])
+    const s = sample()
+    s.notice = 'The video page is still loading.'
+    render(<Attachment session={s} run={run} />)
+    await act(async () => {
+      await tabs.mock.results[0]?.value
+    })
+    expect(screen.queryByTestId('share')).toBeNull()
+    expect(screen.getByText(/still loading/)).toBeTruthy()
+    expect(screen.queryByText(/toolbar/)).toBeNull()
+  })
+
+  it('keeps the player grant separate from a toolbar grant', async () => {
+    const s = sample()
+    s.scanHosts = ['https://player.example/*']
+    request.mockRejectedValueOnce(new Error('Unavailable'))
+    render(<Attachment session={s} run={run} />)
+    fireEvent.click(screen.getByText('Allow player on player.example'))
+    expect((await screen.findByRole('status')).textContent).toContain('this player')
+    expect(run).not.toHaveBeenCalled()
   })
 
   it('requests only the chosen frame origin and rescans only after approval', async () => {

@@ -27,7 +27,7 @@ export async function previewProfile(transport?: { port: string; pin: string }) 
       '--disable-gpu',
       ...(transport
         ? [
-            '--host-resolver-rules=MAP relay.example.invalid 127.0.0.1:' + transport.port,
+            `--host-resolver-rules=MAP relay.example.invalid 127.0.0.1:${transport.port}, MAP accounts.google.com 127.0.0.1:${transport.port}`,
             '--ignore-certificate-errors-spki-list=' + transport.pin,
           ]
         : []),

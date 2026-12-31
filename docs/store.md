@@ -22,7 +22,7 @@ Set the item to **Unlisted** under [distribution](https://developer.chrome.com/d
 | `offscreen`                 | Start a dedicated worker for room processing and connection continuity through tab and panel changes. |
 | `storage`                   | Session-only recovery, plus the latest nickname in local storage.                                     |
 | Required invite host        | Hand off the user's clicked private invitation to the extension.                                      |
-| Optional host access        | Ask for specific player hosts or authorized series recovery only when requested.                      |
+| Optional host access        | Ask on click for one video site to cover future tabs, or for a specific embedded player host.         |
 
 Keep the Store disclosure current for Google sign-in, verified email and Google account ID, member and session records, owner administration through Cloudflare Access, nicknames, room access credentials, chat, IP addresses, selected pages, playback interactions and page metadata. The connection IP falls under Chrome’s Location category. SameCouch performs no geolocation. Keep the [privacy page](../apps/web/privacy.html) and form consistent when any data flow changes. Confirm that **Privacy** on the invitation page opens the notice with its [Limited Use disclosure](https://developer.chrome.com/docs/webstore/program-policies/limited-use). Use the canonical `/privacy` address in the Store. Pages redirects `/privacy.html` there.
 

@@ -92,6 +92,87 @@ async function viewer(profile: BrowserContext) {
   return { page, panel, worker }
 }
 
+test('sign-in from a video returns to that tab and shares with no second toolbar click', async () => {
+  const runtime = await localIdentity(owner, true)
+  let profile: BrowserContext | undefined
+  try {
+    profile = await previewProfile(await loopback(runtime))
+    const { page, panel, worker } = await viewer(profile)
+    await page.goto(baseURL + '/basic')
+    await triggerAction(page, worker)
+    const host = await panel()
+    const [login] = await Promise.all([profile.waitForEvent('page'), host.click('sign-in')])
+    // Chrome can initiate the navigation before Playwright attaches to a new
+    // tab. The test profile resolves the Google hop to the loopback server.
+    await expect.poll(() => URL.parse(login.url())?.hostname).toBe('accounts.google.com')
+    const callback = runtime.google.callback(login.url(), { email: owner, subject: 'owner-id' })
+    expect(new URL(callback).origin).toBe(site)
+    await login.goto(callback)
+    await expect(login.getByRole('heading', { name: 'Signed in to SameCouch' })).toBeVisible()
+    await expect
+      .poll(
+        () =>
+          worker.evaluate(
+            async () =>
+              (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.url?.endsWith(
+                '/basic',
+              ) === true,
+          ),
+        { message: 'the original video tab is active and still granted' },
+      )
+      .toBe(true)
+    await host.click('create-share')
+    await expect.poll(() => host.visible('attached')).toBe(true)
+    await host.click('leave')
+  } finally {
+    await profile?.close()
+    await runtime.mf.dispose()
+  }
+})
+
+test('a second tab on the same site can start an empty room or grant access and share', async () => {
+  const runtime = await localIdentity(owner, true)
+  let profile: BrowserContext | undefined
+  try {
+    profile = await previewProfile(await loopback(runtime))
+    await signIn(profile, runtime, await issueLink(runtime))
+    const { page, panel, worker } = await viewer(profile)
+    await page.goto(baseURL + '/basic')
+    await triggerAction(page, worker)
+    const host = await panel()
+    await expect.poll(() => host.visible('create-share')).toBe(true)
+    await expect.poll(() => host.visible('site-access')).toBe(true)
+    await page.reload()
+    await expect.poll(() => host.visible('create-share')).toBe(true)
+    const next = await profile.newPage()
+    await next.goto(baseURL + '/strict-csp')
+    await next.bringToFront()
+    await expect
+      .poll(() =>
+        worker.evaluate(async () => {
+          const [current] = await chrome.tabs.query({ active: true, currentWindow: true })
+          return !!current?.id && !current.url
+        }),
+      )
+      .toBe(true)
+    await expect.poll(() => host.visible('create-share')).toBe(false)
+    expect(await host.visible('site-access')).toBe(false)
+    await host.click('create')
+    await expect.poll(() => host.visible('connected')).toBe(true)
+    expect(await host.visible('attached')).toBe(false)
+    await host.click('leave')
+    await expect.poll(() => host.visible('create')).toBe(true)
+    expect(await host.visible('create-share')).toBe(false)
+    await triggerAction(next, worker)
+    await host.click('create-share')
+    await expect.poll(() => host.visible('attached')).toBe(true)
+    await host.click('leave')
+  } finally {
+    await profile?.close()
+    await runtime.mf.dispose()
+  }
+})
+
 test('one reviewer signs in twice and joins a room in two clean profiles', async () => {
   const runtime = await localIdentity(owner, true)
   const profiles: BrowserContext[] = []

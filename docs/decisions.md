@@ -76,6 +76,7 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D226–D228](decisions/10-room-start.md#member-sessions) cover session limits and sign-in confirmation.
 [D229](decisions/10-room-start.md#worker-verification) covers the simulator dependency patch.
+[D230–D236](decisions/10-room-start.md#starting-with-a-video) cover room creation, optional site access, returning from sign-in and browser checks.
 
 ## Component decisions
 

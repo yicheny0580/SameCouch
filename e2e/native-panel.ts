@@ -4,6 +4,7 @@ type Button =
   | 'sign-in'
   | 'create'
   | 'create-share'
+  | 'site-access'
   | 'share'
   | 'share-new'
   | 'choose'

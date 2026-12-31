@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from 'react'
 import { Check, Info, Minus, Pause, Play, Plus, RotateCcw, RotateCw, X } from 'lucide-react'
 import { active, canControl, hasOtherPlayer, holds } from '@samecouch/sync-core/room'
-import { formatTime, requestHost } from './api'
+import { formatTime } from './api'
+import { SiteAccess } from './site-access'
 import { type Controls, Switch } from './common'
 
 function useMediaClock(s: Controls['session']) {
@@ -204,18 +205,7 @@ function Precision({ session: s, run }: Controls) {
 }
 
 export function Settings({ session: s, run }: Controls) {
-  const [permission, setPermission] = useState('')
   const online = s.connection === 'online'
-  const host = s.selected?.page ? new URL(s.selected.page) : null
-  async function allow() {
-    if (!host) return
-    try {
-      const ok = await requestHost(host.protocol + '//' + host.hostname + '/*')
-      setPermission(ok ? 'Site access granted.' : 'Access declined.')
-    } catch {
-      setPermission('Grant site access from Chrome’s toolbar.')
-    }
-  }
   return (
     <section className="settings" aria-label="Room settings">
       <Switch
@@ -260,12 +250,7 @@ export function Settings({ session: s, run }: Controls) {
         <details className="advanced">
           <summary>Player settings</summary>
           <Precision session={s} run={run} />
-          {host && (
-            <button className="link" onClick={() => void allow()}>
-              Allow site access on {host.hostname}
-            </button>
-          )}
-          {permission && <p>{permission}</p>}
+          <SiteAccess url={s.selected.page} />
         </details>
       )}
     </section>

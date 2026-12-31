@@ -186,7 +186,9 @@ describe('trusted browser boundaries', () => {
     frame.src = 'https://media.example.com/player?token=local'
     const overlay = document.createElement('iframe')
     overlay.src = 'https://imasdk.googleapis.com/js/core/dai_iframe1.2.3_en.html'
-    root.append(frame, overlay)
+    const wildcard = document.createElement('iframe')
+    wildcard.src = 'https://*.example.com/embed'
+    root.append(frame, overlay, wildcard)
     executeScript.mockImplementation(async ({ func }: { func?: () => string[] }) => [
       { documentId: 'top', result: func?.() },
     ])
@@ -208,12 +210,36 @@ describe('trusted browser boundaries', () => {
     })
   })
   it('turns injection denial into a local recovery action', async () => {
+    get.mockResolvedValue({ id: 3 })
     executeScript.mockRejectedValue(new Error('Denied'))
     await route({ to: 'router', type: 'inject', roomId: 'private', tabId: 3 }, deliver)
     expect(deliver).toHaveBeenCalledWith(
       expect.objectContaining({ error: expect.stringContaining('toolbar icon') }),
     )
   })
+  it.each([
+    [{ id: 3, url, status: 'loading' }, 'loading'],
+    [{ id: 3, url, status: 'complete' }, 'player'],
+    [undefined, 'closed'],
+  ] as const)(
+    'does not prescribe a toolbar click when a granted tab changes (%s)',
+    async (tab, hint) => {
+      get.mockResolvedValue(tab)
+      executeScript.mockRejectedValue(new Error('A frame disappeared.'))
+      await route({ to: 'router', type: 'inject', roomId: 'private', tabId: 3 }, deliver)
+      expect(deliver).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: expect.stringContaining(hint),
+        }),
+      )
+      expect(deliver).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: expect.stringContaining('toolbar'),
+        }),
+      )
+    },
+  )
+
   it.each([
     'javascript:alert(1)',
     'file:///home/user',

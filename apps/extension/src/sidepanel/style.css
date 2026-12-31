@@ -110,6 +110,14 @@ header {
 .welcome .primary {
   margin-top: 12px;
 }
+.welcome .site-access {
+  margin-top: 4px;
+  text-align: center;
+}
+.welcome .site-access .link {
+  text-align: center;
+  min-height: 26px;
+}
 .welcome hr {
   margin: 20px 0;
   border-color: var(--line);
