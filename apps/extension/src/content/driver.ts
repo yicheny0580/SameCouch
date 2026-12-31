@@ -607,6 +607,7 @@ export class Driver implements MediaDriver<DriverSync> {
         running: !video.paused && !video.seeking && video.readyState >= 3,
         seekRev: goal.seekRev,
         precise: goal.precise,
+        afterInsert: this.entry.stitched?.afterInsert,
       })
       this.syncIssue = correction.syncIssue
       this.setRate(correction.rate)

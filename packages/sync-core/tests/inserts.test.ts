@@ -4,7 +4,8 @@ import { InsertTimeline } from '../src'
 describe('completed in-stream ad breaks', () => {
   it('maps only completed ranges, treats their interior as one content time and resumes at the far edge', () => {
     const t = new InsertTimeline()
-    t.record(12, 27)
+    expect(t.record(12, 27)).toBe(true)
+    expect(t.record(12, 27)).toBe(false)
     expect([0, 11, 12, 20, 27, 42, 219].map((x) => t.content(x))).toEqual([
       0, 11, 12, 12, 12, 27, 204,
     ])

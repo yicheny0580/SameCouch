@@ -68,7 +68,7 @@ it('uses nearby cue times as a hint only on this stream', async () => {
 })
 
 function waitingPlayer(rate = 1) {
-  const { video, movie, watch } = setup()
+  const { video, movie, watch, show } = setup()
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   movie.textTracks[0]!.cues = [{ startTime: 80.068 }]
   const stream = watch()!
@@ -112,8 +112,33 @@ function waitingPlayer(rate = 1) {
     driver.close(false)
     stream.close()
   }
-  return { video, hold, reports, driver, stream, close }
+  return { video, hold, reports, driver, stream, show, close }
 }
+
+it('settles only a continuously observed insert and never seeks on a small exit gap', async () => {
+  const { video, hold, driver, stream, show, reports, close } = waitingPlayer()
+  video.currentTime = 79.445
+  await show(true)
+  driver.tick()
+  vi.advanceTimersByTime(15_000)
+  video.currentTime = 94.445
+  await show(false)
+  const seek = vi.spyOn(video, 'currentTime', 'set')
+  const resume = { ...hold, playing: true, adWait: false, at: Date.now() }
+  driver.update(resume)
+  for (let i = 0; i < 5; i++) {
+    vi.advanceTimersByTime(250)
+    video.currentTime += 0.25 * video.playbackRate
+    seek.mockClear()
+    driver.tick()
+    expect(seek).not.toHaveBeenCalled()
+    expect(video.playbackRate).toBe(i < 4 ? 0.96 : 1)
+  }
+  expect(stream.afterInsert).toBe(false)
+  expect(video.pause).not.toHaveBeenCalled()
+  expect(reports.every((report) => !report.action)).toBe(true)
+  close()
+})
 
 function atLateExit(rate = 1) {
   const player = waitingPlayer(rate)
@@ -238,6 +263,9 @@ it('uses player seconds across pauses and double speed, then releases its observ
   await show(false)
   expect(stream.active).toBe(false)
   expect(stream.timeline.content(30)).toBe(15)
+  expect(stream.afterInsert).toBe(true)
+  video.dispatchEvent(new Event('seeking'))
+  expect(stream.afterInsert).toBe(false)
   expect(changed).toHaveBeenCalledTimes(2)
   stream.close()
   await show(true)
@@ -274,6 +302,7 @@ it.each(['source', 'seek', 'jump', 'duration', 'remove'])(
     await show(false)
     expect(stream.active).toBe(false)
     expect(stream.timeline.content(70)).toBe(70)
+    expect(stream.afterInsert).toBe(false)
     stream.close()
   },
 )

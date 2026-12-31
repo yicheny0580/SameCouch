@@ -27,6 +27,8 @@ export interface Observation {
   /** The local player is running with decoded data, independent of room intent. */
   running: boolean
   precise?: boolean
+  /** First media second after a continuously observed in-stream insert. */
+  afterInsert?: boolean
   /** One intentional adjustment to the viewer's local copy. */
   fineAdjustment?: boolean
   /** Only changes on a new explicit seek or timeline alignment. */
@@ -43,6 +45,7 @@ export interface Correction {
 
 const cooldownMs = 2500
 const rateCheckMs = 1500
+const preciseTolerance = 0.06
 
 /** One controller per selected element / episode. No global time or browser dependencies. */
 export class DriftController {
@@ -94,7 +97,7 @@ export class DriftController {
     }
     this.wasPlaying = playing
     // Hysteresis keeps tiny timing differences from repeatedly switching rate.
-    const tolerance = sample.precise ? 0.06 : 0.15
+    const tolerance = sample.precise ? preciseTolerance : 0.15
     // Stage the first frame even if site autoplay got only 100 ms ahead.
     // Like a fine manual adjustment, this is a single command. A decoder
     // landing slightly off target afterwards gets the normal tolerance.
@@ -120,8 +123,21 @@ export class DriftController {
     }
     if (distance < threshold) {
       this.attempts = 0
-      this.lastRate = undefined
       this.nudging = false
+      // A late layer can leave opposite edges of a break a few frames apart.
+      // Only borrow the smaller threshold for rate changes. Keep ordinary
+      // pause, seek and rejected-rate behavior outside this short window.
+      if (
+        sample.afterInsert &&
+        playing &&
+        sample.running &&
+        !newSpeed &&
+        !this.rateRejected &&
+        distance >= preciseTolerance &&
+        Math.abs(sample.actualRate - (this.lastRate ?? rate)) < 0.001
+      )
+        return this.adjust(rate, delta, nowMs)
+      this.lastRate = undefined
       return { rate }
     }
     if (
@@ -148,15 +164,19 @@ export class DriftController {
         ? { rate, needsAlignment: true }
         : { rate }
     }
+    this.nudging = true
+    return this.adjust(rate, delta, nowMs)
+  }
+
+  private adjust(rate: number, delta: number, nowMs: number): Correction {
     // A late resume can miss a whole 250 ms tick. Catch it up at 6%
     // until within one tick, then ease back to 4% near the target.
-    const adjustment = distance > 0.25 ? 0.06 : 0.04
+    const adjustment = Math.abs(delta) > 0.25 ? 0.06 : 0.04
     const next = rate * (1 + Math.sign(delta) * adjustment)
     if (next !== this.lastRate) {
       this.lastRate = next
       this.rateSince = nowMs
     }
-    this.nudging = true
     return { rate: next }
   }
 }

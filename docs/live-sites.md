@@ -4,6 +4,14 @@
 
 The live suite asks whether two fresh browsers can play, control and recover a real video. It uses a **local relay**. An [authenticated production check](operations.md#two-profile-playback) tests a different boundary. Test results depend on the site, account, region, media availability and browser.
 
+## After a marked insert on 31 December 2026 (UTC)
+
+With the [post-insert adjustment](playback.md#ad-and-player-changes), two temporary Chrome profiles used Google's public DAI HLS example and a local relay. A local reference held at 79.3 seconds while the other profile played an insert. In two runs with two live streams the median gap after the break was **41.6 ms over 43 paired frames** each time. Seeking to 102 movie seconds put the streams at 111.826 and 111.822 seconds in the first run and 111.820 and 111.819 in the second. This SDK example demonstrates one marker format. It cannot establish how any individual publisher marks ads.
+
+In the [controlled case](../e2e/advertising.spec.ts), five repetitions delayed one layer by eight frames. An additional reading after each successful assertion measured 59.9, 60, 80, 20 and 59.9 ms. The 150 ms test limit was unchanged. On Bilibili and YouTube, clicking or pressing Space to pause left the paused frame in place without a seek.
+
+The first four live checks passed. A second set passed six of seven, including closing Bilibili before sharing Kubb and guest recovery with host-only controls on Bilibili and YouTube. In the seventh check Bilibili required sign-in before the first pause. An isolated run in a new temporary profile played the video and passed both pause gestures. Keep the sign-in failure visible when comparing runs.
+
 ## Host-only playback on 31 December 2026 (UTC)
 
 In two disposable Chromium profiles on macOS, the guest clicked the playing video with **Host-only controls** enabled. Bilibili and YouTube took about 205 and 215 ms respectively to emit the pause event. A 160 ms input window missed both. The next playback check could leave the guest behind. [Guest recovery](decisions/12-guest-pause.md) now recognizes a click for 350 ms. The normal correction interval and drift thresholds are unchanged.

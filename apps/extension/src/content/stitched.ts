@@ -36,6 +36,7 @@ export class StitchedStream {
   private readonly observer = new MutationObserver(() => this.measure())
   private readonly source: string
   private start?: BreakStart
+  private exit?: number
   private visible: boolean
 
   static observe(video: HTMLVideoElement, changed: () => void): StitchedStream | undefined {
@@ -84,6 +85,7 @@ export class StitchedStream {
       'seeking',
       () => {
         this.start = undefined
+        this.exit = undefined
       },
       options,
     )
@@ -97,6 +99,13 @@ export class StitchedStream {
       this.video.currentSrc === this.source &&
       this.frame.matches(daiFrame)
     )
+  }
+
+  // Measure the window in movie seconds so a room hold does not consume it.
+  get afterInsert() {
+    if (this.exit === undefined || this.visible) return false
+    const elapsed = this.video.currentTime - this.exit
+    return elapsed >= 0 && elapsed < 1 && this.current
   }
 
   get active() {
@@ -125,6 +134,7 @@ export class StitchedStream {
   private measure() {
     if (!this.current) {
       this.start = undefined
+      this.exit = undefined
       this.changed()
       return
     }
@@ -133,7 +143,10 @@ export class StitchedStream {
     if (!visible && !this.visible) return
     const { currentTime: time, duration, playbackRate: rate } = video
     const at = performance.now()
-    if (!this.visible && !video.seeking) this.start = { time, duration, last: time, rate, at }
+    if (!this.visible && !video.seeking) {
+      this.exit = undefined
+      this.start = { time, duration, last: time, rate, at }
+    }
     const start = this.start
     if (start) {
       const delta = time - start.last
@@ -144,8 +157,12 @@ export class StitchedStream {
         delta <= ((at - start.at) * start.rate) / 1000 + 0.35
       if (!continuous) this.start = undefined
       else if (!visible) {
-        if (time - start.time >= 0.5 && video.getBoundingClientRect().width > 0)
+        if (
+          time - start.time >= 0.5 &&
+          video.getBoundingClientRect().width > 0 &&
           this.timeline.record(start.time, time)
+        )
+          this.exit = time
         this.start = undefined
       } else Object.assign(start, { last: time, at, rate })
     }

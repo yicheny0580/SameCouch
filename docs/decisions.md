@@ -94,6 +94,10 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D252–D255](decisions/14-release-command.md) cover version selection, checking the generated PR, handling an interrupted submission and the final version check.
 
+## Timing after a marked insert
+
+[D256–D257](decisions/15-insert-exit.md) cover the brief playback correction and how to check the held frame and room display independently.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.

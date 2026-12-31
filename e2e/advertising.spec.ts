@@ -243,10 +243,13 @@ test('each viewer waits for the other when their breaks are a second apart', asy
     await expect(status).toBeDisabled()
     await expect(peer.video).toHaveJSProperty('paused', true)
     await expect(peer.panel.getByTestId('ad-toggle')).toBeEnabled()
-    const held = Number(await timeline.inputValue())
-    expect(Math.abs(held - expected)).toBeLessThan(0.3)
     const frozen = await position(peer.video)
+    // The side panel samples the room on its own clock. Confirm that it
+    // rendered the hold, then check both the display and player stayed put.
+    const error = async () => Math.abs(Number(await timeline.inputValue()) - expected)
+    await expect.poll(error, { timeout: 1000 }).toBeLessThan(0.3)
     await expect.poll(() => position(viewer.video)).toBeGreaterThan(23)
+    expect(await error()).toBeLessThan(0.3)
     expect(await position(peer.video)).toBeCloseTo(frozen, 1)
     await expect(status).toBeEnabled()
   }

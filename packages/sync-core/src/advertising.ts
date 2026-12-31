@@ -23,11 +23,13 @@ export function adReason(signals: AdSignals): 'manual' | 'site' | 'short' | 'ove
 export class InsertTimeline {
   private readonly ranges: { start: number; end: number }[] = []
 
-  record(start: number, end: number): void {
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) return
-    if (this.ranges.length >= 128 || this.ranges.some((r) => start < r.end && end > r.start)) return
+  record(start: number, end: number): boolean {
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) return false
+    if (this.ranges.length >= 128 || this.ranges.some((r) => start < r.end && end > r.start))
+      return false
     this.ranges.push({ start, end })
     this.ranges.sort((a, b) => a.start - b.start)
+    return true
   }
 
   content(stream: number): number {

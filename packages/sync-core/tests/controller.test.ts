@@ -40,6 +40,36 @@ describe('local timeline', () => {
     expect(correct(8).rate).toBeCloseTo(1.59)
     expect(correct(7.49)).toEqual({ rate: 1.5, seekTo: 10 })
   })
+  it.each([-0.145, 0.145])(
+    'settles a %s s insert exit without touching the paused frame',
+    (gap) => {
+      const drive = new DriftController()
+      const exit = { ...sample, time: 10 + gap, afterInsert: true }
+      // First observation after the hold resets the clock. Neither this nor a
+      // paused or unready sample may issue a seek or rate correction.
+      expect(drive.correct(exit)).toEqual({ rate: 1 })
+      expect(drive.correct({ ...exit, playing: false, running: false })).toEqual({ rate: 1 })
+      expect(drive.correct({ ...exit, running: false })).toEqual({ rate: 1 })
+      const rate = 1 - Math.sign(gap) * 0.04
+      expect(drive.correct(exit)).toEqual({ rate })
+      expect(drive.correct({ ...exit, actualRate: rate, playing: false })).toEqual({ rate: 1 })
+      expect(drive.correct({ ...exit, afterInsert: false })).toEqual({ rate: 1 })
+    },
+  )
+
+  it('avoids extra insert corrections on weak playback or a mismatched local rate', () => {
+    const drive = new DriftController()
+    const exit = { ...sample, afterInsert: true, time: 10.1 }
+    drive.correct(exit)
+    expect(drive.correct({ ...exit, actualRate: 0.85 })).toEqual({ rate: 1 })
+    expect(drive.correct({ ...exit, actualRate: 0.5 })).toEqual({ rate: 0.5 })
+    expect(drive.correct(exit)).toEqual({ rate: 0.96 })
+    expect(
+      drive.correct({ ...exit, nowMs: 250, actualRate: 0.96, target: 10.25, time: 10.13 }),
+    ).toEqual({ rate: 1 })
+    expect(drive.correct({ ...exit, nowMs: 500, target: 10.5, time: 10.52 })).toEqual({ rate: 1 })
+  })
+
   it('allows a real room seek to supersede a cooldown', () => {
     const drive = new DriftController()
     expect(drive.correct({ ...sample, time: 0 }).seekTo).toBe(10)
