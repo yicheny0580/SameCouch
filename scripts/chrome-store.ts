@@ -2,6 +2,8 @@
 import { strict as assert } from 'node:assert'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { isDeepStrictEqual } from 'node:util'
 import { zipName } from './bundle.ts'
 
 interface Credentials {
@@ -126,6 +128,46 @@ export async function fetchStoreStatus(credentials: Credentials, request = fetch
   return lines
 }
 
+function eligibleRelease(status: Status, version: string) {
+  const published = status.publishedItemRevisionStatus
+  assert(!status.warned && !status.takenDown, 'Resolve Store policy issues first')
+  assert(!status.submittedItemRevisionStatus, 'A submission already exists. Check the dashboard.')
+  assert(
+    published?.state === 'PUBLISHED' && published.distributionChannels?.length,
+    'Updates require a published item',
+  )
+  assert(
+    published.distributionChannels.every((channel) => older(channel.crxVersion ?? '', version)),
+    'A higher version is required',
+  )
+  return published
+}
+
+const unconfirmed = 'Upload version unconfirmed. Inspect the dashboard before submitting.'
+
+// An asynchronous upload has no draft version in fetchStatus. Google reports
+// only the latest async result for this item, which can be up to 24 hours old.
+async function waitForUpload(before: Status, version: string, read: () => Promise<Status>) {
+  let priorSuccess = before.lastAsyncUploadState === 'SUCCEEDED'
+  const deadline = Date.now() + 90_000
+  for (let attempt = 0; attempt < 18; attempt++) {
+    if (attempt) await delay(5_000)
+    if (Date.now() >= deadline) break
+    const status = await read()
+    if (Date.now() >= deadline) break
+    assert(
+      isDeepStrictEqual(eligibleRelease(status, version), before.publishedItemRevisionStatus),
+      'The published release changed while uploading. Inspect the dashboard.',
+    )
+    const state = status.lastAsyncUploadState
+    if (state === 'IN_PROGRESS') priorSuccess = false
+    else if (state === 'SUCCEEDED') {
+      if (!priorSuccess) return
+    } else if (state !== undefined) throw new Error(unconfirmed)
+  }
+  throw new Error(unconfirmed)
+}
+
 export async function submitForReview(
   credentials: Credentials,
   version: string,
@@ -136,26 +178,18 @@ export async function submitForReview(
   assert(archive.length, 'Missing release archive')
   const api = storeApi(credentials, request)
   const status = await api<Status>('fetchStatus')
-  const published = status.publishedItemRevisionStatus
-  assert(!status.warned && !status.takenDown, 'Resolve Store policy issues first')
-  assert(!status.submittedItemRevisionStatus, 'A submission already exists. Check the dashboard.')
+  eligibleRelease(status, version)
   assert(
-    !status.lastAsyncUploadState || status.lastAsyncUploadState === 'SUCCEEDED',
+    status.lastAsyncUploadState === undefined || status.lastAsyncUploadState === 'SUCCEEDED',
     'Inspect the previous Store upload',
   )
-  assert(
-    published?.state === 'PUBLISHED' && published.distributionChannels?.length,
-    'Updates require a published item',
-  )
-  assert(
-    published.distributionChannels.every((channel) => older(channel.crxVersion ?? '', version)),
-    'A higher version is required',
-  )
   const upload = await api<{ uploadState: string; crxVersion?: string }>('upload', archive)
-  assert(
-    upload.uploadState === 'SUCCEEDED' && upload.crxVersion === version,
-    'Upload version unconfirmed. Inspect the dashboard before submitting.',
-  )
+  if (upload.uploadState === 'IN_PROGRESS') {
+    assert(upload.crxVersion === undefined || upload.crxVersion === version, unconfirmed)
+    await waitForUpload(status, version, () => api<Status>('fetchStatus'))
+  } else {
+    assert(upload.uploadState === 'SUCCEEDED' && upload.crxVersion === version, unconfirmed)
+  }
   const review = await api<{ state: string }>('publish', {
     publishType: 'DEFAULT_PUBLISH',
     skipReview: false,

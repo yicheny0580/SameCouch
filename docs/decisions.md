@@ -80,7 +80,7 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 ## Chrome Web Store publishing
 
-[D237–D241](decisions/11-store-publishing.md) cover the release command, Store identity, read-only checks, approval and failures. These choices replace the staging behavior in D130.
+[D237–D243](decisions/11-store-publishing.md) cover the release command, Store identity, read-only checks, asynchronous uploads, approval and failures. These choices replace the staging behavior in D130.
 
 ## Component decisions
 
