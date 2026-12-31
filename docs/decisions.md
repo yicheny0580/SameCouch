@@ -86,6 +86,10 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D244–D246](decisions/12-guest-pause.md) cover local recovery, delayed site clicks and the two-player regression test.
 
+## Verification time
+
+[D247–D251](decisions/13-verification.md) cover the browser runners, lab dependencies, version-only changes, local checks and native panel input.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.

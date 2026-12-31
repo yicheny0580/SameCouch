@@ -6,7 +6,9 @@ Use this page to find an executable example and its limits. A passing simulation
 
 ## Reproduce
 
-From a fresh checkout with the [prerequisites](development.md#set-up-a-checkout), run these commands at the root.
+Start with the affected row below. Use `pnpm exec vitest run path/to/test` for a unit or `pnpm test:e2e permissions.spec.ts:44` for the sign-in case. For a browser failure, keep the original report, isolate that case and compare observations before rerunning the affected CI job. A successful rerun alone does not explain a failure.
+
+To reproduce the entire [CI suite](release.md#browser-checks) on a fresh checkout with the [prerequisites](development.md#set-up-a-checkout), run the following from the root.
 
 ```sh
 pnpm bootstrap
@@ -23,7 +25,7 @@ pnpm audit:deps
 | Hosted service   | Deployed assets and redirects, followed separately by a real sign-in and playback    | [Production checks](operations.md#verify-a-deployment)                                         |
 | Store            | Installation from the listing and update of an already installed version             | [Publisher checklist](store.md#after-approval)                                                 |
 
-The [membership tests](../e2e/membership.spec.ts) run in the browser job. Each starts a disposable workerd instance, applies the D1 migrations, simulates the Access identity and Google code exchange, and pins the loopback TLS certificate only in fresh test profiles. An extension-initiated Google redirect resolves to loopback before the test supplies the simulated callback. The real side panel returns to the original video and creates a room with no second toolbar click. A new tab on the same site starts empty until the viewer grants access and chooses to share.
+The [membership tests](../e2e/membership.spec.ts) run on the second browser runner. Each starts a disposable workerd instance, applies the D1 migrations, simulates the Access identity and Google code exchange, and pins the loopback TLS certificate only in fresh test profiles. An extension-initiated Google redirect resolves to loopback before the test supplies the simulated callback. The real side panel returns to the original video and creates a room with no second toolbar click. A new tab on the same site starts empty until the viewer grants access and chooses to share.
 
 In the two-profile test, a synthetic reviewer claims one link, signs in again, joins a room, shares a seek and signs out of just one profile. Both browsers check the actual session cookie deadline. The [Worker test](../apps/worker/test/hybrid.test.ts) checks the 180-day ceiling, shorter membership and fixed server deadline. On a new site the guest's player stays at zero until the toolbar grant, then catches up without a separate attach action.
 

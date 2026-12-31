@@ -66,7 +66,7 @@ pnpm test:e2e cleanup.spec.ts
 | `pnpm smoke:live`                    | [Public players](live-sites.md) in clean profiles, local relay. Outside the required suite.                                |
 | `pnpm smoke:deployed`                | [Production check](operations.md#two-profile-playback) with a matching package and interactive Google sign-in.             |
 
-Before opening a PR, stop local servers and run the checks used for the [trunk workflow](../CONTRIBUTING.md).
+Before opening a PR, choose the [smallest local check](verification.md#reproduce) that exercises the change. The [trunk workflow](../CONTRIBUTING.md) checks the full revision. To repeat the entire suite locally, stop local servers and run the commands below in order. Avoid overlapping builds that write the same Vite output.
 
 ```sh
 SAMECOUCH_IDLE_TEST=1 pnpm verify

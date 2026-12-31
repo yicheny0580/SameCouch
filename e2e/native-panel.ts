@@ -68,20 +68,31 @@ export async function nativePanel(browser: CDPSession, workerUrl: string) {
         ? `.tab-choice[aria-expanded="${id === 'expanded-tab'}"]`
         : `[data-testid="${id}"]`
     const answer = (await send('Runtime.evaluate', {
-      expression: `(() => {
+      // CDP doesn't perform Playwright's stability and hit-target checks.
+      // Wait for the panel to finish opening before delivering a single click.
+      expression: `(async () => {
         const button = document.querySelector('${selector}')
         if (!button || button.disabled || !button.checkVisibility()) return
         button.scrollIntoView({ block: 'nearest' })
+        const before = button.getBoundingClientRect()
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        if (button !== document.querySelector('${selector}') || button.disabled || !button.checkVisibility()) return
         const r = button.getBoundingClientRect()
-        return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+        if (!r.width || !r.height || r.x !== before.x || r.y !== before.y ||
+            r.width !== before.width || r.height !== before.height) return
+        const x = r.x + r.width / 2, y = r.y + r.height / 2
+        if (button.contains(document.elementFromPoint(x, y))) return { x, y }
       })()`,
+      awaitPromise: true,
       returnByValue: true,
     })) as { result?: { value?: Point } }
     return answer.result?.value
   }
   async function click(button: ClickTarget) {
-    await expect.poll(() => coordinates(button), { message: 'Panel button ' + button }).toBeTruthy()
-    const point = await coordinates(button)
+    let point: Point | undefined
+    await expect
+      .poll(async () => (point = await coordinates(button)), { message: 'Panel button ' + button })
+      .toBeTruthy()
     if (!point) throw new Error('Lost the ' + button + ' button')
     for (const type of ['mousePressed', 'mouseReleased']) {
       await send('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, ...point })

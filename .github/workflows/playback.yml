@@ -36,6 +36,9 @@ jobs:
         with:
           cache: 'true'
       - uses: ./.github/actions/browser
+        timeout-minutes: 4
+        with:
+          save-media: ${{ matrix.suite == 'group' && 'true' || 'false' }}
       - name: Check all 28 pairs in a full room
         if: matrix.suite == 'group'
         run: pnpm test:group

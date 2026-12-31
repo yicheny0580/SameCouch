@@ -31,6 +31,46 @@ env:
   SAMECOUCH_IDLE_TEST: '1'
 
 jobs:
+  scope:
+    name: Identify version-only updates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CANDIDATE: >-
+        ${{ github.event_name == 'pull_request' &&
+          github.event.pull_request.user.login == 'github-actions[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          startsWith(github.head_ref, 'release/v') }}
+    outputs:
+      metadata: ${{ steps.compare.outputs.metadata }}
+    steps:
+      - name: Require the full suite for ordinary changes and all main runs
+        if: env.CANDIDATE != 'true'
+        run: echo 'Running both browser groups.'
+      # Use the code on the base branch for the check. No dependency installation.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.CANDIDATE == 'true'
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.CANDIDATE == 'true'
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Check the generated files and the base commit's Quality run
+        if: env.CANDIDATE == 'true'
+        id: compare
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-scope.ts
+
   checks:
     name: Checks (${{ matrix.node || 'pinned Node' }})
     runs-on: ubuntu-24.04
@@ -73,7 +113,8 @@ jobs:
           retention-days: 7
 
   browser:
-    name: Chromium and preview packages
+    name: Preview packages and long playback scenarios
+    needs: scope
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -89,12 +130,17 @@ jobs:
         with:
           cache: 'true'
       - uses: ./.github/actions/browser
+        if: needs.scope.outputs.metadata != 'true'
+        timeout-minutes: 4
+        with:
+          save-media: 'true'
       - name: Build and validate all four applications
         run: pnpm build && pnpm check:artifacts && pnpm package:preview
       - name: Exercise the compiled Worker in workerd
         run: pnpm test:worker-bundle
-      - name: Run sandboxed Chromium scenarios
-        run: pnpm e2e
+      - name: Run long playback scenarios
+        if: needs.scope.outputs.metadata != 'true'
+        run: pnpm e2e --test-list e2e/long-scenarios.txt
       - name: Verify ZIP, Pages and Worker files
         id: stage
         run: pnpm exec tsx scripts/delivery.ts preview
@@ -107,9 +153,31 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # This runner gets its own clocks, Chrome profiles and loopback ports.
+  # The inverse list automatically includes new files.
+  other:
+    name: Chromium remaining scenarios
+    needs: scope
+    if: needs.scope.outputs.metadata != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /opt/samecouch-browsers
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: 'true'
+      - uses: ./.github/actions/browser
+        timeout-minutes: 4
+      - name: Build both extension targets and run the rest of the suite
+        run: pnpm test:e2e --test-list-invert e2e/long-scenarios.txt
+
   # Keep a single, stable required check even as the matrix changes.
   verify:
-    needs: [checks, browser]
+    needs: [scope, checks, browser, other]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -123,9 +191,19 @@ jobs:
     steps:
       - name: Require every test and build job
         env:
+          SCOPE: ${{ needs.scope.result }}
+          METADATA: ${{ needs.scope.outputs.metadata }}
           CHECKS: ${{ needs.checks.result }}
           BROWSER: ${{ needs.browser.result }}
-        run: test "$CHECKS" = success && test "$BROWSER" = success
+          OTHER: ${{ needs.other.result }}
+        run: |
+          set -euo pipefail
+          [[ "$SCOPE" == success && "$CHECKS" == success && "$BROWSER" == success ]]
+          if [[ "$METADATA" == true ]]; then
+            [[ "$GITHUB_EVENT_NAME" == pull_request && "$OTHER" == skipped ]]
+          else
+            [[ "$OTHER" == success ]]
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

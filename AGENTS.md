@@ -12,7 +12,7 @@ Use a short-lived branch from `main` and follow [the contribution guide](CONTRIB
 - For a timing issue, start with a deterministic case in `packages/sync-core/tests`. For a real player issue, use the matching [fixture](apps/playground/README.md). Add a failing case before changing behavior where practical.
 - Install with `pnpm install --frozen-lockfile`. For an intentional dependency change, use exact versions, update the lockfile with pnpm and review the diff. Native build scripts are individually allowed in `pnpm-workspace.yaml`.
 - Run from the root. `pnpm exec vitest run <file-or-folder>` is the fast feedback loop. `pnpm test:e2e <spec-name>` rebuilds both browser targets. For a running local stack, rebuild first, then use `pnpm e2e <spec-name>`.
-- Finish with `pnpm verify`. CI includes the idle relay case and a separate `pnpm audit:deps`. If a browser test fails, preserve the failure, inspect the room and media clocks and reproduce it in isolation before changing tolerances.
+- Run the relevant local checks and wait for the required `verify` result on the exact PR revision. CI runs the idle relay case and `pnpm audit:deps`. For a full offline check use `SAMECOUCH_IDLE_TEST=1 pnpm verify` and `pnpm audit:deps`. Preserve browser failures, inspect clocks and reproduce in isolation. Keep the full suite for a changed revision or evidence of a wider issue. Avoid parallel local builds writing the same output.
 
 ## Where changes belong
 

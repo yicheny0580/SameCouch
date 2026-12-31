@@ -15,7 +15,7 @@ pnpm bootstrap
 
 1. Reproduce the issue in the [playback lab](apps/playground/README.md) or an isolated test. Add a regression case and run the smallest relevant check while editing.
 2. Give the PR a short title that explains the result. Examples include `fix(player): resume after a tab reload` and `feat(panel): show the active player`. Prefixes group the [release notes](docs/release.md#release-a-version). Other titles appear under Changes.
-3. Run `SAMECOUCH_IDLE_TEST=1 pnpm verify` and `pnpm audit:deps`. Include concrete evidence and any untested behavior. Keep personal profiles, account details, chat, room links and tokens out of the PR and test output.
+3. Run the [focused checks](docs/verification.md#reproduce) for the change locally. Let CI cover the full PR revision. Use `SAMECOUCH_IDLE_TEST=1 pnpm verify` and `pnpm audit:deps` to reproduce the suite locally. Include concrete evidence and any untested behavior. Keep personal profiles, account details, chat, room links and tokens out of the PR and test output.
 4. Resolve review threads and update from `main` when it advances. GitHub requires the `verify` check against the current trunk. Squash once and delete the branch. The repository owner can merge a passing change without a second maintainer.
 5. Check [Quality](https://github.com/yicheny0580/SameCouch/actions/workflows/quality.yml) on the merged commit. If a regression reaches trunk, fix it immediately or revert through a short PR. Keep the relay compatible with installed versions.
 

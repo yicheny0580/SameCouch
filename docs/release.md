@@ -40,16 +40,31 @@ Return to [your first room](watch.md#start-a-room) once installed.
 
 [Quality](../.github/workflows/quality.yml) runs on pull requests into `main`, pushes to `main` and manual requests. [Trunk rules](../CONTRIBUTING.md) require `verify` on an up-to-date base with review threads resolved. The default token is read-only. PR tests need no Cloudflare credentials.
 
-| Stage                         | What it establishes                                                                                                                                                      | Output                                        |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
-| Checks                        | Unit, integration and coverage on both the pinned Node version and 24.15.0. The pinned job also runs actionlint, static checks and the high-severity dependency audit.   | Coverage for 7 days                           |
-| Chromium and preview packages | Builds and validates all apps, exercises the compiled Worker in workerd and runs sandboxed browser scenarios.                                                            | Preview with reserved origins for 7 days      |
-| `verify`                      | Requires all checks and the browser job. Checks version and changelog rules. Selects deployment targets when applicable.                                                 | Required PR result                            |
-| Build production artifacts    | On enabled `main` runs, reuses the tested Worker and packages the extension and Pages with public origins.                                                               | Production bundle and file hashes for 30 days |
-| Deploy Cloudflare             | Verifies the current trunk and bundle. For a hybrid Worker, verifies admin Access and D1, applies migrations and uploads the prebuilt file. Uploads Pages when selected. | Deployment record after live checks           |
-| Publish GitHub Release        | Attests, publishes and independently downloads the ZIP. Checks the manifest, license, checksum and provenance.                                                           | Versioned ZIP, SHA-256 file and license       |
+| Stage                      | What it establishes                                                                                                                                                               | Output                                        |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Checks                     | Unit, integration and coverage on both the pinned Node version and 24.15.0. The pinned job also runs actionlint, static checks and the high-severity dependency audit.            | Coverage for 7 days                           |
+| Browser checks and preview | Two isolated runners divide the playback scenarios. The first also builds and validates every app and exercises the compiled Worker.                                              | Preview with reserved origins for 7 days      |
+| `verify`                   | Requires both browser groups and Node checks, with one [version-only exception](#browser-checks). Checks version and changelog rules. Selects deployment targets when applicable. | Required PR result                            |
+| Build production artifacts | On enabled `main` runs, reuses the tested Worker and packages the extension and Pages with public origins.                                                                        | Production bundle and file hashes for 30 days |
+| Deploy Cloudflare          | Verifies the current trunk and bundle. For a hybrid Worker, verifies admin Access and D1, applies migrations and uploads the prebuilt file. Uploads Pages when selected.          | Deployment record after live checks           |
+| Publish GitHub Release     | Attests, publishes and independently downloads the ZIP. Checks the manifest, license, checksum and provenance.                                                                    | Versioned ZIP, SHA-256 file and license       |
 
 Delivery requires [protected environments and the repository switch](identity-deploy.md#configure-github). Each stage passes the selected artifact ID and an independent digest to the consumer. Missing, added or modified files stop delivery. Treat all bundle contents as public. The publishing job installs no project dependencies.
+
+### Browser checks
+
+Two Ubuntu runners each use one sandboxed Chromium worker and independent ports. [Long scenarios](../e2e/long-scenarios.txt) share the first runner with the compiled Worker tests. The second runs the inverse list, including new files. These [Playwright filters](https://playwright.dev/docs/test-cli) reproduce the groups separately on a built checkout.
+
+```sh
+pnpm e2e --test-list e2e/long-scenarios.txt
+pnpm e2e --test-list-invert e2e/long-scenarios.txt
+```
+
+Add `--list` to inspect the partition. If the time split drifts, move a whole spec file between groups. Keep one worker per machine.
+
+[Lab setup](../.github/actions/browser/action.yml) has a four-minute limit. It installs the pinned Chromium build and checks for missing shared libraries. Only the generated movies and HLS segments enter the [cache](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching). A cold cache or a checksum mismatch triggers regeneration using FFmpeg from a [SHA-256 pinned Linux archive](https://pypi.org/project/imageio-ffmpeg/0.8.2/#files). No system package update is needed for FFmpeg. If the download fails, inspect the setup step and rerun that job on the same commit. Investigate failed playback assertions separately.
+
+For a same-repository release PR opened by GitHub Actions, [check the Git objects](../scripts/release-scope.ts) against the precise base with a successful push run on main. A single conventional version increment in both manifests and a prepended changelog entry can skip browser playback on that PR. Static checks, both Node suites, compiled Worker tests and preview validation still run. Other changes and uncertain comparisons get both groups. Every main push runs the full suite before delivery.
 
 ### What will a merge deploy?
 

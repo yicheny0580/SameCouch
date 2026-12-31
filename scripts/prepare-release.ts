@@ -14,7 +14,7 @@ export function releaseNotes(changelog: string, version: string): string {
   return notes
 }
 
-function nextVersion(current: string, bump: string) {
+export function nextVersion(current: string, bump: string) {
   const index = ['major', 'minor', 'patch'].indexOf(bump)
   if (index < 0) throw new Error('Usage: pnpm release:prepare [patch|minor|major]')
   const parts = current.split('.').map(Number)

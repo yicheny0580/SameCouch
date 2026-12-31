@@ -1,5 +1,10 @@
 name: Playback lab
 description: Prepare sandboxed Chrome for Testing and generate deterministic media on Ubuntu
+inputs:
+  save-media:
+    description: Allow one runner per workflow to populate the generated movie cache
+    required: false
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -7,7 +12,13 @@ runs:
       shell: bash
       run: |
         sudo install -d -o "$USER" -m 0755 "$PLAYWRIGHT_BROWSERS_PATH"
-        pnpm exec playwright install --with-deps chromium
+        # All scenarios use channel=chromium. Keep binaries out of shared caches.
+        pnpm exec playwright install --no-shell chromium
+        chrome=$(node -p "require('@playwright/test').chromium.executablePath()")
+        libs=$(ldd "$chrome")
+        if [[ "$libs" == *"not found"* ]]; then
+          pnpm exec playwright install-deps chromium
+        fi
         sudo chown -R root:root "$PLAYWRIGHT_BROWSERS_PATH"
         sudo chmod -R go-w "$PLAYWRIGHT_BROWSERS_PATH"
     # Ubuntu 24.04 restricts user namespaces. Allow only this job's exact
@@ -28,10 +39,46 @@ runs:
         }
         PROFILE
         fi
-    - name: Generate the playback lab
+    - name: Restore generated movies and HLS segments
+      id: media
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: apps/playground/.media
+        key: playback-v2-ubuntu24-${{ runner.arch }}-${{ hashFiles('apps/playground/media.ts', '.github/actions/browser/action.yml') }}
+    - name: Check restored media before starting the local servers
+      id: check
+      shell: bash
+      env:
+        HIT: ${{ steps.media.outputs.cache-hit }}
+      run: |
+        cd apps/playground
+        if [[ "$HIT" == true && -s .media/checksums ]] &&
+           (cd .media && sha256sum --quiet --strict --check checksums); then
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+        else
+          rm -rf -- .media
+        fi
+    - name: Generate the playback lab on a cache miss
+      if: steps.check.outputs.ready != 'true'
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y ffmpeg
+        # Extract only FFmpeg from the pinned Linux x64 wheel. No pip install
+        # or apt index refresh on parallel runners. Keep it local to this step.
+        [[ "$RUNNER_ARCH" == X64 ]]
+        tools=$(mktemp -d "$RUNNER_TEMP/ffmpeg.XXXXXX")
+        trap 'rm -rf -- "$tools"' EXIT
+        curl -fsSL --max-time 40 --retry 2 --retry-max-time 90 \
+          'https://files.pythonhosted.org/packages/5d/14/3b70aad546d18016d41ab45f41046ea0ab857a9b353fdf12f3f07a7a6f15/imageio_ffmpeg-0.8.2-py3-none-manylinux_2_28_x86_64.whl' -o "$tools/ffmpeg.whl"
+        echo "4749aa8d7c46c0c194373e97d0dba0b8cee66cd1c4fcea84a91ac37d46f79dc1  $tools/ffmpeg.whl" | sha256sum --check
+        unzip -p "$tools/ffmpeg.whl" imageio_ffmpeg/binaries/ffmpeg-linux-x86_64-v9.0.2 > "$tools/ffmpeg"
+        chmod 700 "$tools/ffmpeg"
+        export PATH="$tools:$PATH"
         pnpm doctor
         pnpm media
+        (cd apps/playground/.media && sha256sum media/* > checksums)
+    - name: Cache generated test media only
+      if: inputs.save-media == 'true' && steps.media.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: apps/playground/.media
+        key: ${{ steps.media.outputs.cache-primary-key }}
