@@ -4,6 +4,10 @@
 
 The live suite asks whether two fresh browsers can play, control and recover a real video. It uses a **local relay**. An [authenticated production check](operations.md#two-profile-playback) tests a different boundary. Test results depend on the site, account, region, media availability and browser.
 
+## Embedded site prompts on 31 December 2026 (UTC)
+
+Two fresh Chrome 161 profiles on macOS opened a public Bilibili video with the local relay. Each attached the main player and sought to 42 seconds with no additional site permission. The page embedded two invisible frames with zero width and height from one origin. The picker originally offered access to that host and omitted it after the visibility check. This does not identify every frame on a signed-in page. The [frame tests](../apps/extension/src/background/driver.test.ts) cover a visible player inside an open shadow root.
+
 ## After a marked insert on 31 December 2026 (UTC)
 
 With the [post-insert adjustment](playback.md#ad-and-player-changes), two temporary Chrome profiles used Google's public DAI HLS example and a local relay. A local reference held at 79.3 seconds while the other profile played an insert. In two runs with two live streams the median gap after the break was **41.6 ms over 43 paired frames** each time. Seeking to 102 movie seconds put the streams at 111.826 and 111.822 seconds in the first run and 111.820 and 111.819 in the second. This SDK example demonstrates one marker format. It cannot establish how any individual publisher marks ads.

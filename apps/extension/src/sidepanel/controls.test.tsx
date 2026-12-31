@@ -1,18 +1,30 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from '@testing-library/react'
+import type { ComponentProps } from 'react'
 import { fireEvent, screen, waitFor } from '@testing-library/dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initialRoom } from '@samecouch/sync-core/room'
 import type { Intent, SessionView } from '../shared'
-import { Welcome } from './welcome'
+import { Welcome as WelcomeForm } from './welcome'
 import { Watch, Settings, Alignment } from './watch'
-import { Attachment } from './source'
+import { Attachment as Source } from './source'
+import { useActiveTab } from './active-tab'
 import { Picker } from './picker'
 import { Chat, People, Invite } from './social'
 import { formatTime } from './api'
 
+function Welcome(props: ComponentProps<typeof WelcomeForm>) {
+  return <WelcomeForm {...props} tab={useActiveTab()} />
+}
+
+function Attachment(props: ComponentProps<typeof Source>) {
+  return <Source {...props} tab={useActiveTab()?.video} />
+}
+
 const set = vi.fn()
 const request = vi.fn()
+const closePanel = vi.fn(async () => {})
+const containingTab = vi.fn<() => Promise<chrome.tabs.Tab | undefined>>()
 const contains = vi.fn<() => Promise<boolean>>()
 const activated = { addListener: vi.fn(), removeListener: vi.fn() }
 const granted = { addListener: vi.fn(), removeListener: vi.fn() }
@@ -92,9 +104,11 @@ beforeEach(() => {
   vi.stubGlobal('SAMECOUCH_RELAY', 'wss://relay.watch')
   vi.stubGlobal('SAMECOUCH_JOIN', 'https://join.watch')
   vi.stubGlobal('chrome', {
+    sidePanel: { close: closePanel },
     storage: { local: { get: async () => ({}), set } },
     permissions: { request, contains, onAdded: granted, onRemoved: revoked },
     tabs: {
+      getCurrent: containingTab,
       query: tabs,
       update: vi.fn().mockResolvedValue({}),
       onActivated: activated,
@@ -102,7 +116,7 @@ beforeEach(() => {
       onRemoved: { addListener: vi.fn(), removeListener: vi.fn() },
       onMoved: { addListener: vi.fn(), removeListener: vi.fn() },
     },
-    runtime: { id: 'extension', onMessage: messages },
+    runtime: { id: 'extension', onMessage: messages, getManifest: () => ({ version: '2.4.7' }) },
   })
 })
 afterEach(() => {
@@ -366,6 +380,7 @@ describe('panel controls', () => {
 
   it('explains what joining shares before sending anything', () => {
     render(<Welcome run={run} state={{ to: 'panel', sessions: [], busy: false }} />)
+    expect(screen.getByText('v2.4.7')).toBeTruthy()
     expect(screen.getByText(/name, playback status and messages/)).toBeTruthy()
     const link = screen.getByRole('link', { name: 'Privacy' })
     expect(link.getAttribute('href')).toBe('https://join.watch/privacy.html')
@@ -411,7 +426,7 @@ describe('panel controls', () => {
   })
 
   it('follows a toolbar grant and revocation without sharing or losing the draft', async () => {
-    tabs.mockResolvedValue([{ id: 11 }])
+    tabs.mockResolvedValue([{ id: 11, windowId: 3 }])
     render(<Welcome run={run} state={{ to: 'panel', sessions: [], busy: false }} />)
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Sam' } })
     await screen.findByRole('button', { name: 'Create room' })
@@ -419,12 +434,17 @@ describe('panel controls', () => {
       message: object,
       sender: object,
     ) => void
-    tabs.mockResolvedValue([{ id: 11, url: media.mediaUrl }])
-    act(() => notify({ to: 'picker' }, { id: 'extension', tab: { id: 11 } }))
+    tabs.mockResolvedValue([{ id: 11, windowId: 3, url: media.mediaUrl }])
+    const click = { to: 'picker', tabId: 11, windowId: 3, readable: true }
+    act(() => notify(click, { id: 'extension', tab: { id: 11 } }))
+    act(() => notify({ ...click, windowId: 8 }, { id: 'extension' }))
     expect(tabs).toHaveBeenCalledTimes(1)
-    act(() => notify({ to: 'picker' }, { id: 'extension' }))
+    act(() => notify(click, { id: 'extension' }))
     await screen.findByTestId('create-share')
-    tabs.mockResolvedValue([{ id: 11 }])
+    expect(closePanel).not.toHaveBeenCalled()
+    await act(async () => notify(click, { id: 'extension' }))
+    expect(closePanel).toHaveBeenCalledExactlyOnceWith({ windowId: 3 })
+    tabs.mockResolvedValue([{ id: 11, windowId: 3 }])
     const removed = revoked.addListener.mock.calls[0]?.[0] as () => void
     act(() => removed())
     await screen.findByRole('button', { name: 'Create room' })

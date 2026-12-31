@@ -98,6 +98,10 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D256–D257](decisions/15-insert-exit.md) cover the brief playback correction and how to check the held frame and room display independently.
 
+## Side panel and site access
+
+[D258–D260](decisions/16-side-panel.md) cover the installed version, the second toolbar click and embedded site prompts.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.

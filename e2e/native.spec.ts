@@ -3,6 +3,49 @@ import { baseURL, launchProfile, triggerAction, waitForServices } from './chromi
 import { movie, position } from './friends'
 import { nativePanel } from './native-panel'
 
+test('the toolbar hides and restores the panel without interrupting the player', async ({
+  headless,
+}) => {
+  await waitForServices()
+  const profile = await launchProfile(headless, undefined, true)
+  try {
+    const worker = profile.serviceWorkers()[0] ?? (await profile.waitForEvent('serviceworker'))
+    const page = profile.pages()[0] ?? (await profile.newPage())
+    await page.goto(baseURL + '/basic')
+    const browser = profile.browser()
+    if (!browser) throw new Error('Chromium is unavailable')
+    const session = await browser.newBrowserCDPSession()
+    await triggerAction(page, worker)
+    const first = await nativePanel(session, worker.url())
+    await first.click('create-share')
+    await first.click('play')
+    await expect.poll(() => position(movie(page))).toBeGreaterThan(0.5)
+    await triggerAction(page, worker)
+    await expect
+      .poll(() =>
+        worker.evaluate(
+          async () =>
+            (
+              await chrome.runtime.getContexts({
+                contextTypes: [chrome.runtime.ContextType.SIDE_PANEL],
+              })
+            ).length,
+        ),
+      )
+      .toBe(0)
+    const closedAt = await position(movie(page))
+    await expect.poll(() => position(movie(page))).toBeGreaterThan(closedAt + 0.5)
+    await triggerAction(page, worker)
+    const reopened = await nativePanel(session, worker.url())
+    await expect.poll(() => reopened.visible('attached')).toBe(true)
+    await reopened.click('pause')
+    await expect(movie(page)).toHaveJSProperty('paused', true)
+    await reopened.click('leave')
+  } finally {
+    await profile.close()
+  }
+})
+
 test('switching tabs in Choose video keeps keyboard focus and Escape returns to the trigger', async ({
   headless,
 }) => {

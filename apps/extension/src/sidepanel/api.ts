@@ -23,6 +23,7 @@ export function listen(update: (snapshot: PanelState) => void) {
 }
 
 export type VideoTab = { tabId: number; page?: string }
+export type ActiveTab = { video: VideoTab; origin?: string; windowId?: number; readable: boolean }
 
 export function videoSite(url: string) {
   const site = URL.parse(url)
@@ -48,7 +49,7 @@ export function videoPage(url?: string) {
 
 // Only video enters an intent. The origin for the optional Chrome prompt
 // comes from the actual tab, not its normalized episode or shared URL.
-export async function currentTab(): Promise<{ video: VideoTab; origin?: string }> {
+export async function currentTab(): Promise<ActiveTab> {
   const id = SAMECOUCH_LOCAL ? Number(new URL(location.href).searchParams.get('tabId')) : 0
   const tab =
     id > 0
@@ -56,9 +57,10 @@ export async function currentTab(): Promise<{ video: VideoTab; origin?: string }
       : (await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []))[0]
   const tabId = tab?.id ?? -1
   const page = videoPage(tab?.url)
+  const scope = { windowId: tab?.windowId, readable: !!tab?.url }
   return tabId >= 0 && tab?.url && page
-    ? { video: { tabId, page }, origin: new URL(tab.url).origin }
-    : { video: { tabId } }
+    ? { ...scope, video: { tabId, page }, origin: new URL(tab.url).origin }
+    : { ...scope, video: { tabId } }
 }
 
 export async function requestHost(pattern: string) {

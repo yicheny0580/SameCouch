@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react'
+import { memo, type ReactNode } from 'react'
 import type { Intent, SessionView } from '../shared'
+
+declare const SAMECOUCH_JOIN: string
 
 export type Run = (intent: Intent) => void
 export type Controls = { session: SessionView; run: Run }
@@ -11,6 +13,31 @@ export function Brand() {
     </div>
   )
 }
+
+export const ExtensionVersion = memo(function ExtensionVersion() {
+  return (
+    <small className="hint shrink-0" title="SameCouch version">
+      v{chrome.runtime.getManifest().version}
+    </small>
+  )
+})
+
+export function ExtensionInfo() {
+  return (
+    <div className="mt-3 flex items-center justify-between gap-2">
+      <a
+        className="link"
+        href={SAMECOUCH_JOIN + '/privacy.html'}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Privacy
+      </a>
+      <ExtensionVersion />
+    </div>
+  )
+}
+
 export function Switch({
   on,
   onChange,

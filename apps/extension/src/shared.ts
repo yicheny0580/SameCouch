@@ -50,6 +50,12 @@ export interface VideoPage {
   /** Comparison key of the page on which the user asked to share. */
   page: string
 }
+export interface ToolbarClick {
+  to: 'picker'
+  windowId: number
+  tabId: number
+  readable: boolean
+}
 export type Intent =
   | { action: 'create'; name: string; video?: VideoPage }
   | { action: 'join'; name: string; value: string }

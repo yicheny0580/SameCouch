@@ -92,7 +92,11 @@ function frameHosts(): string[] {
           ['https:', 'http:'].includes(src.protocol) &&
           !src.hostname.includes('*') &&
           src.origin !== location.origin &&
-          src.origin !== 'https://imasdk.googleapis.com'
+          src.origin !== 'https://imasdk.googleapis.com' &&
+          // A hidden widget or a zero-area frame cannot be the visible player.
+          el.clientWidth > 0 &&
+          el.clientHeight > 0 &&
+          el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
         )
           origins.add(src.origin)
       }

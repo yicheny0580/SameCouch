@@ -4,8 +4,9 @@ import { Plus, X } from 'lucide-react'
 import { hasOtherPlayer } from '@samecouch/sync-core/room'
 import './style.css'
 import type { PanelState } from '../shared'
-import { Brand, type Run } from './common'
+import { Brand, ExtensionVersion, type Run } from './common'
 import { listen, send } from './api'
+import { useActiveTab } from './active-tab'
 import { Welcome } from './welcome'
 import { Access } from './access'
 import { Chat, Invite, People } from './social'
@@ -13,6 +14,7 @@ import { Alignment, Settings, Watch } from './watch'
 import { Attachment } from './source'
 
 function App() {
+  const tab = useActiveTab()
   const [snapshot, update] = useState<PanelState>({ to: 'panel', sessions: [], busy: false })
   const [choice, choose] = useState<string>()
   const [start, showStart] = useState(false)
@@ -93,17 +95,18 @@ function App() {
               ))}
             </select>
           )}
-          <Attachment key={active.room.episode} session={active} run={run} />
+          <Attachment key={active.room.episode} session={active} run={run} tab={tab?.video} />
           <Watch session={active} run={run} />
           {active.selected && <Alignment session={active} run={run} />}
           <Settings session={active} run={run} />
           <People session={active} run={run} />
           <Chat session={active} run={run} />
-          <footer className="flex items-center justify-between gap-1">
+          <footer className="flex flex-wrap items-center justify-between gap-1">
             <button className="quiet" onClick={() => showStart(true)}>
               <Plus size={14} />
               Another room
             </button>
+            <ExtensionVersion />
             <button
               className="quiet leave"
               data-testid="leave"
@@ -115,7 +118,7 @@ function App() {
         </main>
       ) : (
         <Access>
-          <Welcome state={snapshot} run={run} />
+          <Welcome state={snapshot} run={run} tab={tab} />
         </Access>
       )}
     </div>

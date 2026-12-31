@@ -188,7 +188,19 @@ describe('trusted browser boundaries', () => {
     overlay.src = 'https://imasdk.googleapis.com/js/core/dai_iframe1.2.3_en.html'
     const wildcard = document.createElement('iframe')
     wildcard.src = 'https://*.example.com/embed'
-    root.append(frame, overlay, wildcard)
+    const hidden = document.createElement('iframe')
+    hidden.src = 'https://messages.example.com/'
+    const empty = document.createElement('iframe')
+    empty.src = 'https://assets.example.com/'
+    for (const el of [frame, overlay, wildcard, hidden, empty]) {
+      // jsdom has no layout engine. Model a hidden widget and a zero-area frame.
+      Object.defineProperties(el, {
+        clientWidth: { value: el === empty ? 0 : 640 },
+        clientHeight: { value: el === empty ? 0 : 360 },
+        checkVisibility: { value: () => el !== hidden },
+      })
+      root.append(el)
+    }
     executeScript.mockImplementation(async ({ func }: { func?: () => string[] }) => [
       { documentId: 'top', result: func?.() },
     ])

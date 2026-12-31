@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react'
-import { useActiveTab } from './active-tab'
 import { ExternalLink, MonitorPlay, Unplug } from 'lucide-react'
 import { canControl, hasOtherPlayer } from '@samecouch/sync-core/room'
 import { keyFor } from '../shared'
@@ -7,12 +6,11 @@ import { currentTab, requestHost, type VideoTab } from './api'
 import { Switch, type Controls } from './common'
 import { localHint, Picker, roomHint } from './picker'
 
-export function Attachment({ session: s, run }: Controls) {
+export function Attachment({ session: s, run, tab }: Controls & { tab?: VideoTab }) {
   const chooseButton = useRef<HTMLButtonElement>(null)
   const [manual, setManual] = useState(false)
   const [mode, setMode] = useState<boolean>()
   const [warning, setWarning] = useState('')
-  const tab = useActiveTab()?.video
   const selected = s.selected
   const { anchor, episode } = s.room
   const allowed = canControl(s.room, s.host)
@@ -255,7 +253,12 @@ export function Attachment({ session: s, run }: Controls) {
       )}
       {(picker || !selected || different) &&
         s.scanHosts.map((host) => (
-          <button key={host} className="link" onClick={() => void request(host)}>
+          <button
+            key={host}
+            className="link"
+            title="Only allow access if your video is embedded on this site."
+            onClick={() => void request(host)}
+          >
             Allow player on {new URL(host).host}
           </button>
         ))}

@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.stubGlobal('SAMECOUCH_JOIN', 'https://join.example.invalid')
   vi.stubGlobal('SAMECOUCH_RELAY', 'wss://relay.example.invalid')
   vi.stubGlobal('chrome', {
-    runtime: { sendMessage: check },
+    runtime: { sendMessage: check, getManifest: () => ({ version: '1.2.3.4' }) },
     tabs: { create, query, get, update, onUpdated, onRemoved },
   })
 })
@@ -35,6 +35,10 @@ it('offers sign-in only when needed and rechecks the login tab without sending a
     </Access>,
   )
   const signIn = await screen.findByRole('button', { name: 'Sign in' })
+  expect(screen.getByText('v1.2.3.4')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe(
+    'https://join.example.invalid/privacy.html',
+  )
   expect(screen.queryByText('Create room')).toBeNull()
   expect(check).toHaveBeenCalledWith({ to: 'sw', type: 'access' })
   expect(create).not.toHaveBeenCalled()
@@ -102,6 +106,7 @@ it('rechecks the cookie if login finishes during an older probe', async () => {
 it('offers manual recovery if a sign-in tab is gone or an existing session expires', async () => {
   render(<Access reconnecting />)
   fireEvent.click(await screen.findByText('Sign in'))
+  expect(screen.queryByText('v1.2.3.4')).toBeNull()
   await waitFor(() => expect(onRemoved.addListener).toHaveBeenCalledTimes(2))
   const removed = onRemoved.addListener.mock.calls.at(-1)?.[0] as (id: number) => void
   act(() => removed(42))

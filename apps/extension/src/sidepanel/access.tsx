@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ExtensionInfo } from './common'
 
 declare const SAMECOUCH_RELAY: string
 declare const SAMECOUCH_LOCAL: boolean
-declare const SAMECOUCH_JOIN: string
 
 type Status = 'checking' | 'ready' | 'required' | 'offline'
 
@@ -120,18 +120,7 @@ export function Access({
           Check again
         </button>
       </div>
-      {!reconnecting && (
-        <p className="hint mt-3">
-          <a
-            className="link"
-            href={SAMECOUCH_JOIN + '/privacy.html'}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Privacy
-          </a>
-        </p>
-      )}
+      {!reconnecting && <ExtensionInfo />}
     </section>
   )
 }

@@ -1,7 +1,7 @@
 import { canonicalMediaId } from '@samecouch/protocol'
 import { checkAccess } from './access'
 import { frameInput, route } from './driver'
-import type { Input, PanelMessage, Resume, RouterMessage } from '../shared'
+import type { Input, PanelMessage, Resume, RouterMessage, ToolbarClick } from '../shared'
 
 declare const SAMECOUCH_JOIN: string
 const offscreen = chrome.runtime.getURL('offscreen.html')
@@ -165,11 +165,21 @@ void chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' })
 // Chrome can open a panel via openPanelOnActionClick without granting activeTab.
 // Keep the action gesture so on-demand video access works in the Store build.
 chrome.action.onClicked.addListener((tab) => {
+  // Notify existing panels before opening one. Keep open() on the user gesture,
+  // including when the service worker has just woken up.
+  if (tab.id) {
+    const click: ToolbarClick = {
+      to: 'picker',
+      windowId: tab.windowId,
+      tabId: tab.id,
+      readable: !!tab.url,
+    }
+    void chrome.runtime.sendMessage(click).catch(() => {})
+  }
   void chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {})
   // Chrome can withhold the URL at navigation time until this activeTab grant.
   if (tab.id && tab.url && canonicalMediaId(tab.url)) {
     void forward({ type: 'tab', tabId: tab.id, event: 'visible', page: tab.url })
-    void chrome.runtime.sendMessage({ to: 'picker', tabId: tab.id }).catch(() => {})
   }
 })
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false })

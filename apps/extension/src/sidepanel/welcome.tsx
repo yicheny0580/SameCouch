@@ -1,16 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { PanelState, VideoPage } from '../shared'
-import type { Run } from './common'
-import { currentTab } from './api'
-import { useActiveTab } from './active-tab'
+import { ExtensionInfo, type Run } from './common'
+import { currentTab, type ActiveTab } from './api'
 import { SiteAccess } from './site-access'
 
-declare const SAMECOUCH_JOIN: string
-
-export function Welcome({ state, run }: { state: PanelState; run: Run }) {
+export function Welcome({ state, run, tab }: { state: PanelState; run: Run; tab?: ActiveTab }) {
   const [name, setName] = useState('')
   const [invite, setInvite] = useState('')
-  const tab = useActiveTab()
   const [changed, warn] = useState<typeof tab>()
   useEffect(() => {
     void chrome.storage.local.get('nickname').then(({ nickname }) => {
@@ -111,15 +107,7 @@ export function Welcome({ state, run }: { state: PanelState; run: Run }) {
         </div>
         <p className="hint mt-3">
           Room members see your name, playback status and messages. Sharing adds the video title and
-          link.{' '}
-          <a
-            className="link"
-            href={SAMECOUCH_JOIN + '/privacy.html'}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Privacy
-          </a>
+          link.
         </p>
       </form>
       {state.pairing && (
@@ -130,6 +118,7 @@ export function Welcome({ state, run }: { state: PanelState; run: Run }) {
           </strong>
         </section>
       )}
+      <ExtensionInfo />
     </main>
   )
 }

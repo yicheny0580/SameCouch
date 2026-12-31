@@ -34,8 +34,53 @@ test('the real toolbar action grants only the current origin and opens a real si
     await expect.poll(inspect).toEqual({ origins: ['localhost'], panel: 1 })
     await page.reload()
     expect((await inspect()).origins).toEqual(['localhost'])
+    const browser = profile.browser()
+    if (!browser) throw new Error('Chromium is unavailable')
+    const panel = await nativePanel(await browser.newBrowserCDPSession(), worker.url())
+    await expect.poll(() => panel.visible('sign-in')).toBe(true)
+    await triggerAction(page, worker)
+    await expect.poll(inspect).toEqual({ origins: ['localhost'], panel: 0 })
+    await triggerAction(page, worker)
+    await expect.poll(inspect).toEqual({ origins: ['localhost'], panel: 1 })
     await page.goto('http://127.0.0.1:4101/iframe-player')
     expect((await inspect()).origins).toEqual([])
+  } finally {
+    await profile.close()
+  }
+})
+
+test('toolbar clicks only close the side panel in the clicked window', async () => {
+  const profile = await previewProfile()
+  try {
+    const worker = profile.serviceWorkers()[0] ?? (await profile.waitForEvent('serviceworker'))
+    const first = profile.pages()[0] ?? (await profile.newPage())
+    await first.goto(baseURL + '/basic')
+    const count = () =>
+      worker.evaluate(
+        async () =>
+          (
+            await chrome.runtime.getContexts({
+              contextTypes: [chrome.runtime.ContextType.SIDE_PANEL],
+            })
+          ).length,
+      )
+    await triggerAction(first, worker)
+    await expect.poll(count).toBe(1)
+    const [second] = await Promise.all([
+      profile.waitForEvent('page'),
+      worker.evaluate(async (url) => {
+        await chrome.windows.create({ url })
+      }, baseURL + '/strict-csp'),
+    ])
+    await second.waitForURL(baseURL + '/strict-csp')
+    await triggerAction(second, worker)
+    await expect.poll(count).toBe(2)
+    await first.bringToFront()
+    await triggerAction(first, worker)
+    await expect.poll(count).toBe(1)
+    await second.bringToFront()
+    await triggerAction(second, worker)
+    await expect.poll(count).toBe(0)
   } finally {
     await profile.close()
   }

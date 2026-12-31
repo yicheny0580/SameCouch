@@ -14,13 +14,15 @@ You stay signed in for up to 180 days across rooms in this Chrome profile. [Sign
 
 ## Start a room
 
-Use the same build as your friends for consistent pause behavior. The current development build changes two picker labels from version 0.2.0. [See what each choice does](#choose-a-video).
+Check the installed version at the bottom of the side panel, next to **Privacy** before joining or between **Another room** and **Leave room** while connected. Use the same build as your friends for consistent behavior.
 
 **Host.** Check the video’s page title and address. Open SameCouch from that tab, enter a nickname and choose **Create room and share video**. Choose **Copy invite** and send the whole link privately. If you want to pick the video later, choose **Create empty room**.
 
 If you see **Create room** by itself, you can start immediately without a video. To share now, click the SameCouch toolbar icon on your video tab. The panel updates automatically.
 
 Chrome normally gives access to one tab. Refreshing that site keeps access. Opening another tab, even on the same site, can require another click. Choose **Always allow access to…** and confirm the site in Chrome to skip that click on future tabs. You still decide what to share. Remove access in Chrome under **Extensions → Manage extensions → SameCouch → Details → Site access**.
+
+Click the toolbar icon again to hide SameCouch in that window. Playback and the room stay connected. Click once more to reopen it. If Chrome needs access to a new tab, the first click grants access and keeps the panel open so you can choose a video.
 
 **Guest.** Open the invitation and choose **Join room**, or paste it under **Invite link or code** and choose **Join**. If asked to sign in, keep the invite tab open and return there to finish. Choose **Open and sync** to use the shared link. If Chrome needs site access, click SameCouch in the new tab’s toolbar. To use another copy of the same episode, open it, click the toolbar icon and choose **Attach my video**.
 
@@ -35,6 +37,8 @@ The inviter chooses **Code → Create one-time code**. The guest enters it under
 If the page reloads while SameCouch is finding your video, it keeps looking for that video on the same tab. If the player changes or more than one video matches, pick the one you want.
 
 Open **Choose video** and click a tab title to see its videos. Click the title again to collapse it. Your current video stays connected. If a tab is missing, click SameCouch in that tab’s toolbar to give the extension access.
+
+**Allow player on…** is optional. It means the page embeds another site that SameCouch cannot inspect yet. A visible frame can contain something other than a video. If your video is already listed, skip these buttons. If it is missing, start it, open the picker again and grant access only to a site you recognize as the player. Chrome can remember this permission for that site.
 
 Each row shows the site, dimensions, play state and time. Hover over a row or focus it with the keyboard to outline the video on its page. The checkmark shows your current player. To leave it as it is, choose **Cancel** or press Escape inside the picker.
 
