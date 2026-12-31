@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2
+
+### Fixes
+
+- Keep members signed in for up to 180 days ([ab3aa6cf](https://github.com/yicheny0580/SameCouch/commit/ab3aa6cf5bd831f5df135d14640d99b7f6bebc9f))
+- Start a room without a toolbar retry and remember sites on request ([174f0727](https://github.com/yicheny0580/SameCouch/commit/174f072708c125c581c845feca1f52290edcb4eb))
+
 ## 0.2.1
 
 ### Fixes
