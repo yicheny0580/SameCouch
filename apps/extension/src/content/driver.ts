@@ -16,6 +16,9 @@ const heartbeatMs = 1500
 const leaseMs = 12000
 const pointerIdleMs = 5000
 const inputWindowMs = 160
+// Bilibili and YouTube delivered a click's pause event 205–215 ms later.
+// This window only recognizes a local pause. It never delays a room update.
+const followerClickMs = 350
 const toggleWindowMs = 50
 
 /** A binding is never reused across room episodes or physical player replacements. */
@@ -204,7 +207,7 @@ export class Driver implements MediaDriver<DriverSync> {
         250 / Math.max(1, this.video.playbackRate),
       )
     }
-    if (this.goal.control && !goal.control) this.cancelGesture()
+    if (this.goal.control !== goal.control) this.cancelGesture()
     this.goal = goal
     this.anchorAt = now - Math.max(0, Date.now() - goal.at)
     this.freshUntil = now + leaseMs
@@ -248,7 +251,7 @@ export class Driver implements MediaDriver<DriverSync> {
     if (
       !event.isTrusted ||
       !this.active ||
-      !this.goal.control ||
+      (!this.goal.control && event.type === 'pointerdown') ||
       !this.valid() ||
       this.quarantined()
     )
@@ -263,8 +266,14 @@ export class Driver implements MediaDriver<DriverSync> {
       return false
     if (target instanceof HTMLVideoElement && target !== this.video) return false
     const now = performance.now()
-    this.intent.gesture(now)
     const playing = !this.video.paused
+    if (!this.goal.control) {
+      // A local click or key can stop a follower. Never arm a room action.
+      if (playing && this.goal.playing)
+        this.playbackEventUntil = now + (event.type === 'click' ? followerClickMs : inputWindowMs)
+      return false
+    }
+    this.intent.gesture(now)
     const expected = this.toggleInFlight(now)?.action
     if (playing === this.goal.playing || expected === (playing ? 'play' : 'pause'))
       this.playbackEventUntil = now + inputWindowMs
@@ -310,11 +319,26 @@ export class Driver implements MediaDriver<DriverSync> {
     const { video } = this
     const now = performance.now()
     if (!event.isTrusted || !this.valid()) return
+    const localPause = event.type === 'pause' && now < this.playbackEventUntil
     if (event.type === 'play' || event.type === 'pause') this.playbackEventUntil = 0
     if (event.type === 'pause')
       this.unexpectedPause = this.goal.playing && !this.beforeStart(now) && !this.intent.recent(now)
     if (event.type === 'play') this.unexpectedPause = false
-    if (!this.active || !this.goal.control || this.quarantined() || video.ended) return
+    if (!this.active || video.ended) return
+    if (!this.goal.control) {
+      // Resume through the normal ad, stall and autoplay checks without
+      // waiting for the next 250 ms tick. The gesture was consumed above.
+      if (
+        localPause &&
+        this.goal.playing &&
+        video.paused &&
+        video.readyState >= 3 &&
+        !video.seeking
+      )
+        this.tick()
+      return
+    }
+    if (this.quarantined()) return
     const action = ({ play: 'play', pause: 'pause', seeking: 'seek', ratechange: 'rate' } as const)[
       event.type as 'play' | 'pause' | 'seeking' | 'ratechange'
     ]
@@ -518,7 +542,8 @@ export class Driver implements MediaDriver<DriverSync> {
     // A native click changes paused immediately. A sync pass can run before
     // the queued media event. Give that event time to arrive without treating
     // the click alone as a command or delaying a new room goal.
-    if (!waiting && video.paused === playing && now < this.playbackEventUntil) return
+    if (goal.control && !waiting && video.paused === playing && now < this.playbackEventUntil)
+      return
     if (!playing && !video.paused && (waiting || video.readyState >= 1)) {
       this.intent.expect('pause', 0, now)
       pauseLocal(video)

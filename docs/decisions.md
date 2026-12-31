@@ -82,6 +82,10 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D237–D243](decisions/11-store-publishing.md) cover the release command, Store identity, read-only checks, asynchronous uploads, approval and failures. These choices replace the staging behavior in D130.
 
+## Guest pauses with host-only controls
+
+[D244–D246](decisions/12-guest-pause.md) cover local recovery, delayed site clicks and the two-player regression test.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.

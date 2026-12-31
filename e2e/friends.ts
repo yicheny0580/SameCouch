@@ -62,6 +62,36 @@ export async function trackPause(video: Locator) {
   }
 }
 
+// A click that never reaches the player can also leave both clocks running.
+export async function trackGuestResume(video: Locator) {
+  const sample = await video.evaluateHandle((node) => {
+    const controller = new AbortController()
+    const { signal } = controller
+    const events: string[] = []
+    node.addEventListener('pause', () => events.push('pause'), { signal })
+    node.addEventListener('seeking', () => events.push('seeking'), { signal })
+    node.addEventListener(
+      'play',
+      () => {
+        // Ignore a queued notification from the host's initial Play.
+        if (events.length) events.push('play')
+      },
+      { signal },
+    )
+    return () => {
+      controller.abort()
+      return events
+    }
+  })
+  return async () => {
+    try {
+      expect(await sample.evaluate((read) => read())).toEqual(['pause', 'play'])
+    } finally {
+      await sample.dispose()
+    }
+  }
+}
+
 // Measure overlapping presentation windows inside the two browser processes.
 // Wall-clock timestamps avoid counting delays between separate CDP replies as drift.
 function sample(locator: Locator) {

@@ -45,9 +45,11 @@ Only a meaningful timing gap merits a local hint. The hint does not change prese
 
 ## Native play and pause
 
-A click can change the player’s `paused` value before Chromium delivers the corresponding media event. If the player matched the room before the gesture, the [driver](../apps/extension/src/content/driver.ts) gives the event up to 160 ms to arrive before correcting that change. A new room playback command takes effect immediately. A click alone cannot move the room.
+A click can change the player’s `paused` value before Chromium delivers the corresponding media event. If a viewer can control the room and the player matched the room before the gesture, the [driver](../apps/extension/src/content/driver.ts) gives the event up to 160 ms to arrive before correcting that change. A new room playback command takes effect immediately. A click alone cannot move the room.
 
-Once the trusted event arrives, a standalone Play or Pause waits 50 ms for cancellation. A held slider keeps control until release. Seeks, speed changes and combined actions get 160 ms to settle. See [D190–D192](decisions/08-video-selection.md#native-play-and-pause) and [D201–D204](decisions/08-video-selection.md#keeping-a-paused-frame-still).
+With **Host-only controls** enabled, a guest can still click the site's own pause button. The [driver](../apps/extension/src/content/driver.ts) checks the selected player immediately on the first matching pause event. A healthy player resumes locally while the host keeps playing. The driver recognizes a pause within 350 ms of a click or 160 ms of a key press. A later event waits for the normal playback check. Those windows recognize input without delaying the host’s commands. Ads, stalls, seeks, completed videos and site sign-in prompts keep their usual handling. [D244–D246](decisions/12-guest-pause.md) explain the timing and limits.
+
+For a viewer with control, a standalone Play or Pause waits 50 ms for cancellation. A held slider keeps control until release. Seeks, speed changes and combined actions get 160 ms to settle. See [D190–D192](decisions/08-video-selection.md#native-play-and-pause) and [D201–D204](decisions/08-video-selection.md#keeping-a-paused-frame-still).
 
 If a viewer with a local sync warning presses Pause on the video while a friend has a player, send the same pause as the panel. This stops the room and preserves the lagging viewer’s frame without replaying missed seconds for everyone else. No health information is added to the room message.
 

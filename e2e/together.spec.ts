@@ -1,6 +1,14 @@
 import { expect } from '@playwright/test'
 import { baseURL } from './chromium'
-import { expectTogether, fillInvite, movie, openPanel, position, test } from './friends'
+import {
+  expectTogether,
+  fillInvite,
+  movie,
+  openPanel,
+  position,
+  test,
+  trackGuestResume,
+} from './friends'
 
 test('a late viewer catches up once, either viewer can pause, and host-only playback follows the host', async ({
   start,
@@ -38,9 +46,11 @@ test('a late viewer catches up once, either viewer can pause, and host-only play
   await expect(panel.getByTestId('play')).toBeDisabled()
   await mia.panel.getByTestId('play').click()
   await expect(sam.video).toHaveJSProperty('paused', false)
+  const checkResume = await trackGuestResume(sam.video)
   await guest.getByTestId('fixture-pause').click()
   await expect(mia.video).toHaveJSProperty('paused', false)
   await expectTogether(mia, sam)
+  await checkResume()
   await mia.panel.getByTestId('leave').click()
   await expect(panel.getByTestId('pause')).toBeEnabled()
   await expect(sam.video).toHaveJSProperty('paused', false)

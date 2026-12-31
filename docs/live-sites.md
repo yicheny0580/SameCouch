@@ -4,6 +4,14 @@
 
 The live suite asks whether two fresh browsers can play, control and recover a real video. It uses a **local relay**. An [authenticated production check](operations.md#two-profile-playback) tests a different boundary. Test results depend on the site, account, region, media availability and browser.
 
+## Host-only playback on 31 December 2026 (UTC)
+
+In two disposable Chromium profiles on macOS, the guest clicked the playing video with **Host-only controls** enabled. Bilibili and YouTube took about 205 and 215 ms respectively to emit the pause event. A 160 ms input window missed both. The next playback check could leave the guest behind. [Guest recovery](decisions/12-guest-pause.md) now recognizes a click for 350 ms. The normal correction interval and drift thresholds are unchanged.
+
+With the updated local build, the host kept playing on the W3C example, YouTube and Bilibili. The guest paused once and resumed without a seek. The first complete sample after the click measured a median frame difference of 67, 42 and 42 ms respectively. A subsequent pause from the host stopped both players. These measurements describe individual runs. A Bilibili sign-in prompt blocked some clean profiles before playback.
+
+Use `pnpm smoke:live --grep 'host-only'` for the two public video sites or `pnpm test:e2e together.spec.ts -g 'a late viewer'` for a controlled reproduction. The [site tests](../e2e/watch.live.ts) require a real guest pause, a local restart and a frame difference within 150 ms. A site that requires sign-in fails the live check.
+
 ## Page changes during attachment on 30 December 2026 (UTC)
 
 The Bilibili page for the autoplay test replaced its document between the first decoded frame and a second check 1.6 seconds later in each of two fresh profiles. A test that waited for the page to settle could seek past both buffers to 265.6 seconds, resume with a 16.8 ms median gap over 42 pairs and refresh. A separate early attempt failed to attach the guest.

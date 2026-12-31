@@ -658,6 +658,67 @@ describe('native controls', () => {
     expect(actions()).toEqual([])
   })
 
+  it.each([
+    ['click', 20],
+    ['keydown', 20],
+    ['click', 215],
+  ] as const)('resumes a locked guest on the pause event %s + %d ms', async (input, delay) => {
+    const { fire, state, driver, goal, video, actions } = controls()
+    state.paused = false
+    driver.update({ ...goal, playing: true, control: false, at: Date.now() })
+    fire(input)
+    // Some players wait over 200 ms after a click before pausing.
+    vi.advanceTimersByTime(delay)
+    video.currentTime += delay / 1000
+    const seek = vi.spyOn(video, 'currentTime', 'set')
+    state.paused = true
+    fire('pause')
+    // No sync tick yet. A full polling interval can leave the guest behind.
+    expect(state.paused).toBe(false)
+    expect(video.play).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(0)
+    // The same click cannot repeatedly fight a site that stops playback.
+    state.paused = true
+    fire('pause')
+    expect(video.play).toHaveBeenCalledTimes(1)
+    expect(seek).not.toHaveBeenCalled()
+    expect(actions()).toEqual([])
+  })
+
+  it.each([
+    'no input',
+    'pointer only',
+    'stale click',
+    'stale key',
+    'host pause',
+    'ad',
+    'ended',
+    'seeking',
+    'stall',
+    'unlock',
+  ])('does not restart a locked guest on %s', (reason) => {
+    const { fire, state, driver, goal, video, actions } = controls()
+    const locked = { ...goal, playing: true, control: false, at: Date.now() }
+    state.paused = false
+    driver.update(locked)
+    if (reason === 'pointer only') fire('pointerdown')
+    else if (reason === 'stale key') fire('keydown')
+    else if (reason !== 'no input') fire('click')
+    if (reason === 'seeking') Object.defineProperty(video, 'seeking', { value: true })
+    if (reason === 'stall') state.readyState = 2
+    if (reason === 'stale click') vi.advanceTimersByTime(400)
+    if (reason === 'stale key') vi.advanceTimersByTime(200)
+    if (reason === 'host pause') driver.update({ ...locked, playing: false, anchorRev: 2 })
+    if (reason === 'ad') state.duration = 15
+    if (reason === 'ended') state.ended = true
+    if (reason === 'unlock') driver.update({ ...locked, control: true })
+    state.paused = true
+    fire('pause')
+    vi.advanceTimersByTime(200)
+    expect(video.play).not.toHaveBeenCalled()
+    expect(actions()).toEqual([])
+  })
+
   it('applies a new room command immediately even after unrelated input', () => {
     const { fire, state, driver, goal, actions } = controls()
     fire('click')

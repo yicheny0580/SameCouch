@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { launchProfile, openPublicPlayer, triggerAction, waitForServices } from './chromium'
-import { connect, measureGap, openPanel, trackPause } from './friends'
+import { connect, measureGap, openPanel, trackGuestResume, trackPause } from './friends'
 
 // Only public pages, temporary profiles and a local room. No login, network interception,
 // site mocks, ad controls or changes to browser policy. Ambiguous results fail the check.
@@ -10,6 +10,14 @@ const sites = {
   Bilibili: 'https://www.bilibili.com/video/BV1Fb4111732/?p=1',
   'Bilibili autoplay': 'https://www.bilibili.com/video/BV1VY411d7mc/?p=1',
   Kubb: 'https://www.kubb.tv/play/kkWWso8gOyG',
+}
+
+// Both sites can put a transparent control layer over the movie.
+async function clickMovie(video: Locator) {
+  await video.scrollIntoViewIfNeeded()
+  const box = await video.boundingBox()
+  if (!box) throw new Error('No visible player.')
+  await video.page().mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.45)
 }
 
 async function media(video: Locator) {
@@ -324,13 +332,8 @@ for (const name of ['Bilibili autoplay', 'YouTube buffered'] as const) {
           })
           .toBe(true)
         const checkPause = await trackPause(video)
-        if (input === 'click') {
-          // Both sites can put a transparent control layer over the movie.
-          await video.scrollIntoViewIfNeeded()
-          const box = await video.boundingBox()
-          if (!box) throw new Error('No visible player.')
-          await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.45)
-        } else await page.keyboard.press('Space')
+        if (input === 'click') await clickMovie(video)
+        else await page.keyboard.press('Space')
         await expect
           .poll(
             async () => ({
@@ -354,16 +357,23 @@ for (const name of ['Bilibili autoplay', 'YouTube buffered'] as const) {
   })
 }
 
-for (const [name, url] of Object.entries(sites)) {
-  const autoplay = name === 'Bilibili autoplay'
+const pairs = [
+  ...Object.entries(sites).map(([name, url]) => ({ name, url, hostOnly: false })),
+  { name: 'Bilibili autoplay', url: sites['Bilibili autoplay'], hostOnly: true },
+  { name: 'YouTube buffered', url: sites['YouTube buffered'], hostOnly: true },
+]
+for (const { name, url, hostOnly } of pairs) {
+  const autoplay = name === 'Bilibili autoplay' && !hostOnly
   const buffered = name === 'YouTube buffered'
   test(
     name +
-      (autoplay
-        ? ' · both viewers follow the next numbered part'
-        : buffered
-          ? ' · play, guest pause, buffered seek, resume and refresh'
-          : ' · share, play, pause from peer, long seek, resume and refresh'),
+      (hostOnly
+        ? ' · a guest pause under host-only controls resumes locally'
+        : autoplay
+          ? ' · both viewers follow the next numbered part'
+          : buffered
+            ? ' · play, guest pause, buffered seek, resume and refresh'
+            : ' · share, play, pause from peer, long seek, resume and refresh'),
     async ({ headless }) => {
       await waitForServices()
       const contexts: BrowserContext[] = []
@@ -427,6 +437,7 @@ for (const [name, url] of Object.entries(sites)) {
         }
         try {
           if (autoplay) return await advancePart(left, right, host, guest)
+          if (name === 'Bilibili autoplay') await confirmedMedia(host, 'bili:BV1VY411d7mc:1')
           if (name === 'Bilibili') await confirmedMedia(host, 'bili:BV1Fb4111732:1')
           if (name === 'YouTube') await confirmedMedia(host, 'yt:aqz-KE-bpKQ')
           if (buffered) await confirmedMedia(host, 'yt:eRsGyueVLvQ')
@@ -443,8 +454,22 @@ for (const [name, url] of Object.entries(sites)) {
               Math.round(duration) +
               ' s',
           )
+          if (hostOnly) await host.getByTestId('lock').click()
           if (await host.getByTestId('play').isVisible()) await host.getByTestId('play').click()
           await playingTogether(a, b)
+          if (hostOnly) {
+            await expect(guest.getByTestId('pause')).toBeDisabled()
+            await right.bringToFront()
+            const checkResume = await trackGuestResume(b)
+            await clickMovie(b)
+            await expect(a).toHaveJSProperty('paused', false)
+            await playingTogether(a, b)
+            await checkResume()
+            await host.getByTestId('pause').click()
+            await expect(b).toHaveJSProperty('paused', true)
+            await host.getByTestId('leave').click()
+            return
+          }
           await guest.getByTestId('pause').click()
           await expect(host.getByTestId('play')).toBeVisible()
           await pausedAt([a, b], Number(await slider.inputValue()))
