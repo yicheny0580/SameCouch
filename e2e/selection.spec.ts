@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
 import { baseURL } from './chromium'
-import { movie, openPanel, position, test } from './friends'
+import { movie, openPanel, position, test, trackInterruptions } from './friends'
 
 test('a locale redirect during first share uses the new document with no second click', async ({
   start,
@@ -36,19 +36,13 @@ test('one-click sharing of an already playing video does not replay the discover
   await guest.getByTestId('fixture-play').click()
   await expect.poll(() => position(video)).toBeGreaterThan(0.5)
   const panel = await openPanel(guest)
-  const events = await video.evaluateHandle((element) => {
-    const counts = { seeks: 0, pauses: 0 }
-    element.addEventListener('seeking', () => counts.seeks++)
-    element.addEventListener('pause', () => counts.pauses++)
-    return counts
-  })
+  const uninterrupted = await trackInterruptions(video)
   await panel.getByTestId('create-share').click()
   await expect(panel.getByTestId('attached')).toBeVisible()
   await expect(panel.getByTestId('pause')).toBeVisible()
   const attached = await position(video)
   await expect.poll(() => position(video)).toBeGreaterThan(attached + 1)
-  expect(await events.jsonValue()).toEqual({ seeks: 0, pauses: 0 })
-  await events.dispose()
+  await uninterrupted()
 })
 
 test('one click creates a room with the current video and a matching reload needs no click', async ({

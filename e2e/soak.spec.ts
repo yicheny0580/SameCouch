@@ -1,10 +1,20 @@
 import { expect } from '@playwright/test'
 import { baseURL } from './chromium'
 import { measureGap, openPanel, position, test } from './friends'
+import { measurePlayback } from './footprint'
+import { waitForServices } from './chromium'
 
-// Only the two media pages remain open for seven minutes. No panel heartbeats,
-// scripted skips, shortened videos, fake clocks or automatic retries.
 if (process.env.SAMECOUCH_SOAK_TEST === '1') {
+  test('playback footprint with and without a room', async ({ headless }) => {
+    await waitForServices()
+    // Run sequentially so neither profile competes with the other for video decoding.
+    const baseline = await measurePlayback(headless, false)
+    const watching = await measurePlayback(headless, true)
+    console.table([baseline, watching])
+  })
+
+  // Only the two media pages remain open for seven minutes. No panel heartbeats,
+  // scripted skips, shortened videos, fake clocks or automatic retries.
   test('two entire episodes play at normal speed with both panels closed', async ({ pair }) => {
     test.setTimeout(540_000)
     const { mia, sam } = await pair('/spa/episode/1')

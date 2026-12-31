@@ -82,7 +82,7 @@ A manual run with no inputs verifies and builds. Select `deploy=true` for a [del
 
 ### Optional checks and maintenance
 
-[Extended playback](../.github/workflows/playback.yml) runs the eight-viewer and two-episode suites on demand. Run `gh workflow run playback.yml --ref main`. Add `-f live=true` to include the [public players](live-sites.md#run-again) on a hosted runner. This uses a local relay and disposable profiles. [Two-profile production checks](operations.md#two-profile-playback) require interactive sign-in.
+[Extended playback](../.github/workflows/playback.yml) runs the [playback comparison](verification.md#playback-footprint), eight-viewer and two-episode suites on demand. Run `gh workflow run playback.yml --ref main`. Add `-f live=true` to include the [public players](live-sites.md#run-again) on a hosted runner. This uses a local relay and disposable profiles. [Two-profile production checks](operations.md#two-profile-playback) require interactive sign-in.
 
 Keep [weekly Dependabot updates](../.github/dependabot.yml), security alerts, secret scanning and push protection enabled. Review dependency, lockfile and pinned-action diffs before merging. Check the PR and the merged commit.
 

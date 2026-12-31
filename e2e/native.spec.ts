@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { baseURL, launchProfile, triggerAction, waitForServices } from './chromium'
-import { movie, position } from './friends'
+import { movie, position, trackInterruptions } from './friends'
 import { nativePanel } from './native-panel'
 
 test('the toolbar hides and restores the panel without interrupting the player', async ({
@@ -19,7 +19,9 @@ test('the toolbar hides and restores the panel without interrupting the player',
     const first = await nativePanel(session, worker.url())
     await first.click('create-share')
     await first.click('play')
-    await expect.poll(() => position(movie(page))).toBeGreaterThan(0.5)
+    const video = movie(page)
+    await expect.poll(() => position(video)).toBeGreaterThan(0.5)
+    const throughToggle = await trackInterruptions(video)
     await triggerAction(page, worker)
     await expect
       .poll(() =>
@@ -33,14 +35,29 @@ test('the toolbar hides and restores the panel without interrupting the player',
         ),
       )
       .toBe(0)
-    const closedAt = await position(movie(page))
-    await expect.poll(() => position(movie(page))).toBeGreaterThan(closedAt + 0.5)
+    const closedAt = await position(video)
+    await expect.poll(() => position(video)).toBeGreaterThan(closedAt + 0.5)
     await triggerAction(page, worker)
     const reopened = await nativePanel(session, worker.url())
     await expect.poll(() => reopened.visible('attached')).toBe(true)
+    await throughToggle()
     await reopened.click('pause')
-    await expect(movie(page)).toHaveJSProperty('paused', true)
+    await expect(video).toHaveJSProperty('paused', true)
+    await reopened.click('play')
+    await expect(video).toHaveJSProperty('paused', false)
+    const throughExit = await trackInterruptions(video)
     await reopened.click('leave')
+    await expect
+      .poll(() =>
+        worker.evaluate(async () => {
+          const { resume } = await chrome.storage.session.get('resume')
+          return Array.isArray(resume) && resume.length === 0
+        }),
+      )
+      .toBe(true)
+    const leftAt = await position(video)
+    await expect.poll(() => position(video)).toBeGreaterThan(leftAt + 0.5)
+    await throughExit()
   } finally {
     await profile.close()
   }

@@ -17,6 +17,28 @@ export function position(video: Locator) {
   return video.evaluate((el) => (el as HTMLVideoElement).currentTime)
 }
 
+// Checking the final position alone misses a pause or seek that was undone.
+export async function trackInterruptions(video: Locator) {
+  const handle = await video.evaluateHandle((element) => {
+    const controller = new AbortController()
+    const counts = { seeks: 0, pauses: 0 }
+    const { signal } = controller
+    element.addEventListener('seeking', () => counts.seeks++, { signal })
+    element.addEventListener('pause', () => counts.pauses++, { signal })
+    return () => {
+      controller.abort()
+      return counts
+    }
+  })
+  return async () => {
+    try {
+      expect(await handle.evaluate((stop) => stop())).toEqual({ seeks: 0, pauses: 0 })
+    } finally {
+      await handle.dispose()
+    }
+  }
+}
+
 // A player can report paused before an echoed command silently seeks it forward.
 // Measure the media clock at the first pause and count even a seek that gets undone.
 export async function trackPause(video: Locator) {

@@ -52,19 +52,20 @@ pnpm exec vitest run apps/extension/src/offscreen/session.test.ts
 pnpm test:e2e cleanup.spec.ts
 ```
 
-| Command                              | Scope                                                                                                                      |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm test`                          | Vitest unit and integration tests, including the local relay.                                                              |
-| `pnpm check:docs`                    | Check local links and build the [decision report](decisions.md#add-a-decision).                                            |
-| `pnpm static`                        | Formatting, documentation, TypeScript boundaries, lint and unused dependencies. Use `pnpm format` to apply formatting.     |
-| `pnpm check`                         | Static checks, coverage, builds, artifact validation and compiled Worker tests.                                            |
-| `pnpm test:e2e`                      | Rebuild local and preview targets and run the standard Chromium scenarios. `pnpm e2e` reuses built files.                  |
-| `pnpm test:e2e membership.spec.ts`   | Local HTTPS, real browser sessions and simulated Google and Access identities.                                             |
-| `pnpm verify`                        | Doctor, checks, preview packaging and the standard browser suite.                                                          |
-| `pnpm audit:deps`                    | Query the registry for known dependency advisories. CI fails at high severity or above.                                    |
-| `pnpm test:group` / `pnpm test:soak` | Eight profiles in one room / two full episodes with both panels closed. Run separately on a machine with enough resources. |
-| `pnpm smoke:live`                    | [Public players](live-sites.md) in clean profiles, local relay. Outside the required suite.                                |
-| `pnpm smoke:deployed`                | [Production check](operations.md#two-profile-playback) with a matching package and interactive Google sign-in.             |
+| Command                              | Scope                                                                                                                                  |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test`                          | Vitest unit and integration tests, including the local relay.                                                                          |
+| `pnpm check:docs`                    | Check local links and build the [decision report](decisions.md#add-a-decision).                                                        |
+| `pnpm static`                        | Formatting, documentation, TypeScript boundaries, lint and unused dependencies. Use `pnpm format` to apply formatting.                 |
+| `pnpm check`                         | Static checks, coverage, builds, artifact validation and compiled Worker tests.                                                        |
+| `pnpm test:e2e`                      | Rebuild local and preview targets and run the standard Chromium scenarios. `pnpm e2e` reuses built files.                              |
+| `pnpm test:e2e membership.spec.ts`   | Local HTTPS, real browser sessions and simulated Google and Access identities.                                                         |
+| `pnpm verify`                        | Doctor, checks, preview packaging and the standard browser suite.                                                                      |
+| `pnpm audit:deps`                    | Query the registry for known dependency advisories. CI fails at high severity or above.                                                |
+| `pnpm test:soak -g footprint`        | [Compare playback](verification.md#playback-footprint) in two temporary profiles, outside a room and inside one with the panel closed. |
+| `pnpm test:group` / `pnpm test:soak` | Eight profiles in one room / two full episodes with both panels closed. Run separately on a machine with enough resources.             |
+| `pnpm smoke:live`                    | [Public players](live-sites.md) in clean profiles, local relay. Outside the required suite.                                            |
+| `pnpm smoke:deployed`                | [Production check](operations.md#two-profile-playback) with a matching package and interactive Google sign-in.                         |
 
 Before opening a PR, choose the [smallest local check](verification.md#reproduce) that exercises the change. The [trunk workflow](../CONTRIBUTING.md) checks the full revision. To repeat the entire suite locally, stop local servers and run the commands below in order. Avoid overlapping builds that write the same Vite output.
 

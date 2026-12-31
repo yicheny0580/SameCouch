@@ -104,7 +104,7 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 ## Leaving a room and idle cleanup
 
-[D261–D268](decisions/17-room-lifetime.md) cover exit, the last-minute warning, room activity, bounded retries and how to test those rules.
+[D261–D270](decisions/17-room-lifetime.md) cover exit, the last-minute warning, room activity, bounded retries and the playback comparison.
 
 ## Component decisions
 

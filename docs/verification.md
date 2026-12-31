@@ -29,6 +29,14 @@ The [membership tests](../e2e/membership.spec.ts) run on the second browser runn
 
 In the two-profile test, a synthetic reviewer claims one link, signs in again, joins a room, shares a seek and signs out of just one profile. Both browsers check the actual session cookie deadline. The [Worker test](../apps/worker/test/hybrid.test.ts) checks the 180-day ceiling, shorter membership and fixed server deadline. On a new site the guest's player stays at zero until the toolbar grant, then catches up without a separate attach action.
 
+### Playback footprint
+
+Run `pnpm test:soak -g footprint` for the [short comparison](../e2e/footprint.ts). It also runs in [Extended playback](../.github/workflows/playback.yml). The same local video plays for ten measured seconds in each of two fresh Chrome profiles, one at a time. Both have the extension installed. The second starts a room and closes its panel before playback. Repeat on an otherwise quiet machine if the readings differ.
+
+- Compare media seconds per elapsed second, total frames and dropped frames. An interruption, no progress or a lost connection fails the check. A small difference in frame count can reflect the elapsed sample length.
+- Where the operating system allows it, CPU is a percentage of one core for the extension renderer. Memory is macOS physical footprint when available, otherwise RSS including shared pages. Compare like units. These figures exclude the player tab and other Chrome processes. A browser test can keep a service worker awake.
+- CPU, memory and dropped frames have no fixed pass threshold. The [required toolbar test](../e2e/native.spec.ts) detects even a brief pause or seek while hiding, reopening or exiting. The [cleanup test](../e2e/restart.spec.ts) checks that stale input cannot retain or restart the offscreen document.
+
 ### Reproduce a tab or playback report
 
 Run `pnpm test:e2e native.spec.ts selection.spec.ts watch.spec.ts together.spec.ts browsing.spec.ts membership.spec.ts`. These cases also run in the required Chromium job on every PR.
