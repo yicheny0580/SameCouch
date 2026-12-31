@@ -1,22 +1,77 @@
 name: Chrome Web Store
+run-name: Chrome Web Store · ${{ inputs.operation }} ${{ inputs.version }}
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: Latest GitHub release version, e.g. 0.1.4
-        type: string
+      operation:
+        description: Submit requests review and publishes automatically on approval.
+        type: choice
+        options: [verify, status, submit]
+        default: verify
         required: true
-      submit:
-        description: I checked Unlisted visibility, reviewer access and disclosures. Submit for staged review.
-        type: boolean
-        default: false
+      version:
+        description: Pin the latest GitHub release, e.g. 0.2.3. Required for submit.
+        type: string
 
 concurrency: chrome-web-store
 permissions: {}
 
 jobs:
+  release:
+    name: Resolve the release on trunk
+    if: github.ref == 'refs/heads/main' && inputs.operation != 'status'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      attestations: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      revision: ${{ steps.release.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Match the package, tag and latest release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          set -euo pipefail
+          if [[ "$OPERATION" == 'submit' && -z "$VERSION" ]]; then
+            echo "::error::Specify the release version to submit."
+            exit 1
+          fi
+          version=$(jq -r .version package.json)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+             [[ -n "$VERSION" && "$version" != "$VERSION" ]]; then
+            echo "::error::The requested version must match the current version on main."
+            exit 1
+          fi
+          if [[ "v$version" != "$(gh release view --json tagName --jq .tagName)" ]]; then
+            echo "::error::The current version on main must be the latest public release."
+            exit 1
+          fi
+          revision=$(git rev-parse --verify "refs/tags/v$version^{commit}")
+          git merge-base --is-ancestor "$revision" "$GITHUB_SHA"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/verify-release
+        if: inputs.operation == 'verify'
+        with:
+          version: ${{ steps.release.outputs.version }}
+          revision: ${{ steps.release.outputs.revision }}
+
   store:
-    if: github.ref == 'refs/heads/main'
+    name: Store ${{ inputs.operation }}
+    needs: release
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      ((inputs.operation == 'status' && needs.release.result == 'skipped') ||
+       (inputs.operation == 'submit' && needs.release.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     environment:
@@ -26,66 +81,51 @@ jobs:
       contents: read
       attestations: read
       id-token: write
-    env:
-      VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Resolve the latest release on trunk
-        id: release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$VERSION" = "$(jq -r .version package.json)"
-          test "v$VERSION" = "$(gh release view --json tagName --jq .tagName)"
-          revision=$(git rev-parse --verify "refs/tags/v$VERSION^{commit}")
-          git merge-base --is-ancestor "$revision" "$GITHUB_SHA"
-          echo "revision=$revision" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/verify-release
+        if: inputs.operation == 'submit'
         with:
-          version: ${{ inputs.version }}
-          revision: ${{ steps.release.outputs.revision }}
-      - name: Set up Node for Store submission
-        if: inputs.submit
+          version: ${{ needs.release.outputs.version }}
+          revision: ${{ needs.release.outputs.revision }}
+      - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Check protected publisher configuration
-        if: inputs.submit
+      - name: Check the publisher configuration and current main
         env:
           PROVIDER: ${{ secrets.CWS_IDENTITY_PROVIDER }}
           ACCOUNT: ${{ secrets.CWS_SERVICE_ACCOUNT }}
           PUBLISHER: ${{ secrets.CWS_PUBLISHER_ID }}
           ITEM: ${{ vars.SAMECOUCH_EXTENSION_ID }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [[ -z "$PROVIDER" || -z "$ACCOUNT" || -z "$PUBLISHER" || -z "$ITEM" ]]; then
-            echo 'Configure the chrome-web-store environment before requesting review.' >&2
+            echo '::error::Configure the chrome-web-store environment.'
             exit 1
           fi
-      - name: Request a short-lived publisher token
-        if: inputs.submit
+          node scripts/ci-targets.ts --require-main
+      - name: Request a five-minute Google token
         id: auth
         uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: ${{ secrets.CWS_IDENTITY_PROVIDER }}
           service_account: ${{ secrets.CWS_SERVICE_ACCOUNT }}
           token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          access_token_scopes: ${{ inputs.operation == 'submit' && 'https://www.googleapis.com/auth/chromewebstore' || 'https://www.googleapis.com/auth/chromewebstore.readonly' }}
           access_token_lifetime: 300s
           create_credentials_file: false
           export_environment_variables: false
-      - name: Submit for review with distribution held after approval
-        if: inputs.submit
+      - name: Run the selected Store operation
         env:
+          STORE_OPERATION: ${{ inputs.operation }}
+          VERSION: ${{ needs.release.outputs.version }}
           CWS_TOKEN: ${{ steps.auth.outputs.access_token }}
           CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
           SAMECOUCH_EXTENSION_ID: ${{ vars.SAMECOUCH_EXTENSION_ID }}
-          GH_TOKEN: ${{ github.token }}
         run: |
-          node scripts/ci-targets.ts --require-main
-          node scripts/chrome-store.ts
+          set -euo pipefail
+          node scripts/chrome-store.ts | tee -a "$GITHUB_STEP_SUMMARY"

@@ -36,15 +36,39 @@ Share the enrollment link only in the confidential [Test instructions](https://d
 
 ## Chrome Web Store workflow
 
-Run `gh workflow run store.yml --ref main -f version=0.1.4` replacing the example with the current GitHub release number. By default [Chrome Web Store](../.github/workflows/store.yml) only downloads and verifies the release. It checks that the tag is on main, the version is current, the license and checksum match and the attestation names the right commit. This path runs without Google access.
+Run [Chrome Web Store](../.github/workflows/store.yml) from a checkout of this repository with the GitHub CLI. The [workflow run](https://github.com/yicheny0580/SameCouch/actions/workflows/store.yml) reports the result. A dispatch alone confirms only that GitHub queued the work.
 
-To enable automated **updates** after the first Store publication, create a main-only GitHub environment named `chrome-web-store`. Set its `SAMECOUCH_EXTENSION_ID` variable to the existing item ID from `production`. Keep it separate from deployment credentials.
+| Task                                  | Command                                                                     | Google access                                                                                                                       |
+| ------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Verify the latest public ZIP          | `gh workflow run store.yml --ref main -f operation=verify`                  | None. This is the default.                                                                                                          |
+| Check the live and submitted versions | `gh workflow run store.yml --ref main -f operation=status`                  | Read-only. Works while a release is pending.                                                                                        |
+| Submit the latest release             | `gh workflow run store.yml --ref main -f operation=submit -f version=0.2.3` | Uploads the ZIP and requests review. Replace the example with the exact release number. Google publishes automatically on approval. |
 
-1. Enable the Chrome Web Store API in the publisher's Google Cloud project and [link a dedicated service account](https://developer.chrome.com/docs/webstore/service-accounts) in the Store dashboard. The service account can manage the publisher’s items. Confirm the intended publisher before linking it.
-2. Configure [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines) for service account impersonation. Restrict the provider's [GitHub OIDC claims](https://docs.github.com/en/actions/reference/security/oidc) to the numeric repository and owner IDs, `ref` equal to `refs/heads/main`, `environment` equal to `chrome-web-store`, and `workflow_ref` equal to `OWNER/REPO/.github/workflows/store.yml@refs/heads/main`. Grant the matching principal permission to impersonate just that account.
-3. Store the provider resource name, service account email and publisher ID as environment secrets `CWS_IDENTITY_PROVIDER`, `CWS_SERVICE_ACCOUNT` and `CWS_PUBLISHER_ID`. The workflow requests a five-minute token. Keep private keys and personal refresh tokens out of Actions.
-4. Verify the dashboard still says **Unlisted**, review disclosures, check reviewer access and complete the signed-in smoke test. The [status API](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/fetchStatus) does not report listing visibility. Explicitly select **Submit for staged review** in the manual run. The job rejects a pending submission, warning, takedown or non-increasing version. It uploads the exact attested ZIP and requests [staged review](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/publish). Approval holds the update for a separate publisher decision in the dashboard.
-5. On an asynchronous upload, timeout or unexpected response, inspect the draft and review state in the dashboard before making another change. The workflow never cancels an existing submission, skips review, changes visibility or requests immediate distribution.
+Before submitting, follow the [checklist](#before-submission), confirm the item is still **Unlisted**, and check reviewer access and disclosures. Google’s [status response](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/fetchStatus) omits listing visibility. A package update keeps the existing distribution and listing. Publishing a GitHub release alone never submits to the Store.
+
+- **Verify** checks the latest release against the version on main, tag ancestry, license, checksum, manifest and GitHub-hosted build provenance. It runs outside the publisher environment.
+- **Status** only calls `fetchStatus`. Read the job summary or use `gh run view RUN_ID --log` with the ID from the dispatch. Look for `Published` and `Submission`. `PENDING_REVIEW` means Google is still reviewing the update. A public listing or update server may take longer to change.
+- **Submit** verifies the pinned release, then checks the tip of main and the existing item. An outstanding submission, warning, takedown or version that fails to increase stops the upload. The [client](../scripts/chrome-store.ts) requires confirmation of the exact uploaded version before requesting [normal review](https://developer.chrome.com/docs/webstore/api/reference/rest/v2/publishers.items/publish) with `DEFAULT_PUBLISH`. It blocks on validation warnings, never requests a review exemption and never cancels a submission.
+- If an upload is asynchronous, a write times out or Google returns an unexpected state, run **status**. Inspect the draft in the [publisher dashboard](https://chrome.google.com/webstore/devconsole) before retrying. The script does not replay a write.
+
+### Set up the publisher once
+
+1. In Google Cloud, enable Chrome Web Store API, IAM, Resource Manager, IAM Service Account Credentials and Security Token Service. Create a dedicated service account with no project roles or key file. [Link it to the intended publisher](https://developer.chrome.com/docs/webstore/service-accounts) under **Account** in the Store dashboard. Google grants access to all items owned by that publisher. The workflow targets only the configured extension.
+2. Create a dedicated [Workload Identity Federation](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines) pool. Add the OIDC issuer `https://token.actions.githubusercontent.com` with the default provider audience. Map `google.subject` to `assertion.sub` and `attribute.repository_id` to `assertion.repository_id`. Replace all four placeholders in the condition below using the exact repository name and the numeric IDs returned by `gh api repos/{owner}/{repo} --jq '[.full_name, .id, .owner.id]'`. Check the [GitHub claims](https://docs.github.com/en/actions/reference/security/oidc) after a transfer or rename.
+
+```text
+assertion.repository_id == 'REPOSITORY_ID' &&
+assertion.repository_owner_id == 'OWNER_ID' &&
+assertion.ref == 'refs/heads/main' &&
+assertion.workflow_ref == 'OWNER/REPO/.github/workflows/store.yml@refs/heads/main' &&
+assertion.environment == 'chrome-web-store' &&
+assertion.event_name == 'workflow_dispatch' &&
+assertion.runner_environment == 'github-hosted'
+```
+
+3. On the service account grant **Workload Identity User** to the pool principal set filtered by `attribute.repository_id` equal to this repository’s numeric ID. Keep the pool dedicated to that provider. Review workflow changes as production access changes.
+4. Limit the GitHub environment `chrome-web-store` to the `main` branch. Set `SAMECOUCH_EXTENSION_ID` to the existing production item ID. Store the full provider resource name, service account email and Store publisher ID as environment secrets `CWS_IDENTITY_PROVIDER`, `CWS_SERVICE_ACCOUNT` and `CWS_PUBLISHER_ID`. No private key or personal refresh token is needed.
+5. Run **status** and match the versions to the dashboard. Actions requests a five-minute token with the `chromewebstore.readonly` scope for this check. Only **submit** requests the write scope. To stop future publishing, unlink the service account from the publisher and disable the provider. Check any existing submissions separately.
 
 ## Verify navigation choices
 
@@ -56,7 +80,7 @@ From **0.2.0**, check the hosted [privacy notice](../apps/web/privacy.html) agai
 
 ## After approval
 
-If staged, the publisher must release the approved update. When review is complete, [revoke the unused link or remove the reviewer](access.md#chrome-web-store-reviewer).
+A submission made with **submit** publishes automatically after approval. If a publisher manually staged a different update, release it from the dashboard. When review is complete, [revoke the unused link or remove the reviewer](access.md#chrome-web-store-reviewer).
 
 After review and publication, install by unlisted link in two fresh Chrome profiles. Check join, code approval, playback, navigation, recovery and a full [live-site pass](../apps/playground/README.md#live-site-checks). Try installation while an invite tab remains open. Check browser requests for unexpected parameters and analytics using throwaway data.
 

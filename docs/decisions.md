@@ -78,6 +78,10 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 [D229](decisions/10-room-start.md#worker-verification) covers the simulator dependency patch.
 [D230–D236](decisions/10-room-start.md#starting-with-a-video) cover room creation, optional site access, returning from sign-in and browser checks.
 
+## Chrome Web Store publishing
+
+[D237–D241](decisions/11-store-publishing.md) cover the release command, Store identity, read-only checks, approval and failures. These choices replace the staging behavior in D130.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.

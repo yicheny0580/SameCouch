@@ -86,4 +86,4 @@ For a transient failure, rerun the failed jobs on the same revision. To repeat t
 
 If creating a release PR failed after the branch was pushed, run Prepare release again. It will reuse an identical branch from the same base. If main moved during publication, Quality warns about the missing tag on the next push. Inspect the release list and tag first. If the previous run left an unpublished draft for the old commit, preserve any edits before discarding that draft. Review the changelog against the new tip and update it through a PR as needed. Retry the current version from main. Never move a published tag.
 
-For a Store update, continue with the [submission checklist](store.md#before-submission). The historical `store-submission-0.1.1` tag identifies the original submission. Keep old submissions and checksums outside the build directory.
+For a Store update, follow the [submission checklist](store.md#before-submission) and use the separate [Chrome Web Store commands](store.md#chrome-web-store-workflow). The historical `store-submission-0.1.1` tag identifies the original submission. Keep old submissions and checksums outside the build directory.
