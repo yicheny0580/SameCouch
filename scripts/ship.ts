@@ -26,7 +26,6 @@ interface Pull {
   commits: number
   mergeable: boolean | null
   mergeable_state: string
-  merge_commit_sha: string
   merged: boolean
 }
 
@@ -280,7 +279,7 @@ export async function publish(plan: Plan) {
   )
   const review = await wait('PR checks', () => quality('pull_request', head))
   await checkRun(review.id, 'quality', 'pull_request', head, ['verify'], checkPull)
-  const clean = await wait(
+  await wait(
     'a clean PR with all reviews resolved',
     () => {
       const pr = checkPull()
@@ -294,29 +293,39 @@ export async function publish(plan: Plan) {
         pr.mergeable && pr.mergeable_state === 'clean',
         'Resolve review or branch requirements first.',
       )
-      return pr
+      return true
     },
     5,
   )
+  // The pull response has no merge SHA in REST 2026-03-10. Compare the
+  // fetched merge's parents and tree, then check that its ref is still current.
   fetch('merge')
+  const merge = git('rev-parse', 'FETCH_HEAD')
   ensure(
-    git('rev-parse', 'FETCH_HEAD') === clean.merge_commit_sha &&
-      git('show', '-s', '--format=%P', 'FETCH_HEAD') === base + ' ' + head &&
-      git('rev-parse', 'FETCH_HEAD^{tree}') === expected,
+    git('show', '-s', '--format=%P', merge) === base + ' ' + head &&
+      git('rev-parse', merge + '^{tree}') === expected,
     'Tested merge differs from preview.',
   )
   const final = checkPull()
   ensure(
     final.mergeable &&
       final.mergeable_state === 'clean' &&
-      final.merge_commit_sha === clean.merge_commit_sha,
+      call<{ object: { sha: string } }>('git/ref/pull/' + number + '/merge').object.sha === merge,
     'PR checks or the tested merge changed before publication.',
   )
   git('push', 'origin', head + ':refs/heads/main')
   await wait('GitHub to record the merge', () => {
     const merged = readPull()
     if (!merged.merged) return undefined
-    ensure(merged.merge_commit_sha === head, 'Unexpected merge commit.')
+    const tip = commit('main')
+    if (tip === base) return undefined
+    ensure(
+      merged.state === 'closed' &&
+        merged.head.sha === head &&
+        merged.base.ref === 'main' &&
+        tip === head,
+      'Unexpected merge commit.',
+    )
     return true
   })
   const main = await wait('the main push', () => quality('push', head))

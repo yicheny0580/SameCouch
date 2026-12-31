@@ -72,7 +72,8 @@ function fixture(fault = '') {
   git('commit', '-qm', 'Version')
   const head = git('rev-parse', 'HEAD')
   const expected = git('rev-parse', 'HEAD^{tree}')
-  const merge = git('commit-tree', expected, '-p', base, '-p', head, '-m', 'Merge')
+  const mergedTree = fault === 'merge' ? git('rev-parse', base + '^{tree}') : expected
+  const merge = git('commit-tree', mergedTree, '-p', base, '-p', head, '-m', 'Merge')
   git(
     'push',
     '-q',
@@ -96,7 +97,10 @@ function fixture(fault = '') {
   const api = (path: string, post?: object) => {
     const route = path.slice(('repos/' + repo + '/').length)
     if (post) writes.push(route)
-    if (route === 'commits/main') return { sha: main() }
+    if (route === 'commits/main')
+      return { sha: fault === 'advanced' && main() === head ? merge : main() }
+    if (route === 'git/ref/pull/4/merge')
+      return { object: { sha: fault === 'stale' ? head : merge } }
     if (route === 'commits/v1.0.0') return { sha: base }
     if (route === 'commits/v1.0.1') return { sha: head }
     if (route === 'releases/latest')
@@ -115,6 +119,7 @@ function fixture(fault = '') {
       return { workflow_run_id: prepare ? 1 : 4 }
     }
     if (route.startsWith('pulls?')) return [{ number: 4 }]
+    // REST 2026-03-10 no longer returns merge_commit_sha on open or closed pulls.
     if (route === 'pulls/4') {
       const merged = main() === head
       return {
@@ -127,7 +132,6 @@ function fixture(fault = '') {
         commits: 1,
         mergeable: true,
         mergeable_state: fault === 'blocked' ? 'blocked' : 'clean',
-        merge_commit_sha: merged ? head : merge,
         merged,
       }
     }
@@ -193,17 +197,25 @@ it.each([true, false])('publishes the reviewed fast-forward, Store opt-in %s', a
   ])
 })
 
-it.each(['base', 'moved', 'actor', 'tree', 'blocked', 'download', 'disconnect'])(
-  'fails closed on %s',
-  async (fault) => {
-    const { plan, writes, main } = fixture(fault)
-    if (fault === 'tree') plan.expected = plan.base
-    await expect(publish(plan)).rejects.toThrow()
-    expect(writes.filter((path) => path.includes('store.yml'))).toHaveLength(
-      fault === 'disconnect' ? 1 : 0,
-    )
-    if (!['disconnect', 'download'].includes(fault)) expect(main()).toBe(plan.base)
-    if (fault === 'base') expect(writes).toHaveLength(0)
-    if (['actor', 'moved', 'tree'].includes(fault)) expect(writes).toHaveLength(1)
-  },
-)
+it.each([
+  'base',
+  'moved',
+  'actor',
+  'tree',
+  'blocked',
+  'merge',
+  'stale',
+  'advanced',
+  'download',
+  'disconnect',
+])('fails closed on %s', async (fault) => {
+  const { plan, writes, main } = fixture(fault)
+  if (fault === 'tree') plan.expected = plan.base
+  await expect(publish(plan)).rejects.toThrow()
+  expect(writes.filter((path) => path.includes('store.yml'))).toHaveLength(
+    fault === 'disconnect' ? 1 : 0,
+  )
+  if (!['disconnect', 'download', 'advanced'].includes(fault)) expect(main()).toBe(plan.base)
+  if (fault === 'base') expect(writes).toHaveLength(0)
+  if (['actor', 'moved', 'tree'].includes(fault)) expect(writes).toHaveLength(1)
+})
