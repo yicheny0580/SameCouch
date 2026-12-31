@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.4
+
+### Features
+
+- Exit all rooms in one click and close idle sessions ([45bb1268](https://github.com/yicheny0580/SameCouch/commit/45bb1268d2d236bd6139fb66dc59a16304ca0afd))
+
+### Fixes
+
+- Bring viewers back in sync after a late ad marker ([824df5c9](https://github.com/yicheny0580/SameCouch/commit/824df5c93416f35f0692a199ed0e659a3b844dc2))
+- Verify the live merge ref with the current GitHub API ([fe4db770](https://github.com/yicheny0580/SameCouch/commit/fe4db77035d6f3f975417164b34467c93e5c6604))
+- Toggle the toolbar, show the installed version and skip hidden frames ([341388c9](https://github.com/yicheny0580/SameCouch/commit/341388c9fbd3d6b320cb4198b82d7a59cd523634))
+
+### Maintenance
+
+- Split browser checks and bound playback setup time ([06bc8085](https://github.com/yicheny0580/SameCouch/commit/06bc808527abdc21ea49af3e788e0fa3f602f3ba))
+- Preview or ship an exact version from verified main ([167ef0fe](https://github.com/yicheny0580/SameCouch/commit/167ef0fe8af8efeda0e5f68d85eba3fb537fe8ef))
+- Balance playback checks and run the release gate without dependencies ([0304cbf5](https://github.com/yicheny0580/SameCouch/commit/0304cbf559ce1ba766b50a8c3834bf21aaba2b19))
+- Catch interruptions on exit and automate the footprint comparison ([ef08ea2b](https://github.com/yicheny0580/SameCouch/commit/ef08ea2b1ddf21fe68de1582c76df21a2a2a6c5b))
+
 ## 0.2.3
 
 ### Fixes
