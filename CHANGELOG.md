@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.3
+
+### Fixes
+
+- Resume a guest promptly when only the host controls playback ([9b5d8c11](https://github.com/yicheny0580/SameCouch/commit/9b5d8c113483854955d722094b82d59473d72d9d))
+
+### Maintenance
+
+- Submit a verified version and publish on approval ([2940e2d4](https://github.com/yicheny0580/SameCouch/commit/2940e2d4e550cd5dff1d9dd70dd3f54b5521f4ce))
+- Wait for Google to finish processing a release upload ([87b79072](https://github.com/yicheny0580/SameCouch/commit/87b7907239496d363a647e913de5a4880b37ceab))
+
 ## 0.2.2
 
 ### Fixes
