@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { test } from './friends'
+import { openPanel, test } from './friends'
 
 function luminance(rgb: string) {
   const [r, g, b] = (rgb.match(/\d+/g) ?? []).map((value) => {
@@ -8,6 +8,23 @@ function luminance(rgb: string) {
   })
   return r! * 0.2126 + g! * 0.7152 + b! * 0.0722
 }
+
+test('the start screen leaves the title to Chrome and keeps navigation for an open room', async ({
+  start,
+}) => {
+  const { guest, mia } = await start()
+  const panel = await openPanel(guest)
+  await expect(panel.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible()
+  await expect(panel).toHaveTitle('SameCouch')
+  await expect(panel.getByText('SameCouch', { exact: true })).toHaveCount(0)
+  await expect(panel.getByRole('banner')).toHaveCount(0)
+
+  await mia.panel.getByRole('button', { name: 'Another room' }).click()
+  const actions = mia.panel.getByRole('banner')
+  await expect(actions.getByRole('button', { name: 'Exit SameCouch' })).toBeVisible()
+  await actions.getByRole('button', { name: 'Back to room' }).click()
+  await expect(mia.panel.getByTestId('connected')).toBeVisible()
+})
 
 test('small labels and controls stay legible in both narrow panel themes', async ({ start }) => {
   const {

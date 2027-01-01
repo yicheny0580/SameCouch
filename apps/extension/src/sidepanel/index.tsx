@@ -4,7 +4,7 @@ import { Plus, X } from 'lucide-react'
 import { hasOtherPlayer } from '@samecouch/sync-core/room'
 import './style.css'
 import type { Intent, PanelState } from '../shared'
-import { Brand, ExtensionVersion } from './common'
+import { ExtensionVersion } from './common'
 import { listen, send } from './api'
 import { closePanel, useActiveTab } from './active-tab'
 import { Welcome } from './welcome'
@@ -71,30 +71,29 @@ function App() {
   const connected = active?.connection === 'online'
   return (
     <div className="shell">
-      <header className="flex items-center gap-2 flex-wrap">
-        {!session && <Brand />}
-        {active && (
-          <>
-            <span
-              role="status"
-              data-testid={connected ? 'connected' : 'connection'}
-              className={'connection ' + active.connection}
-              title={connected ? 'Connected · End-to-end encrypted' : active.connection}
-            >
-              <span className="dot" />
-              <span className={connected ? 'sr-only' : ''}>
-                {connected ? 'Connected' : active.connection}
+      {(session || snapshot.busy) && (
+        <header className="flex items-center gap-2 flex-wrap">
+          {active && (
+            <>
+              <span
+                role="status"
+                data-testid={connected ? 'connected' : 'connection'}
+                className={'connection ' + active.connection}
+                title={connected ? 'Connected · End-to-end encrypted' : active.connection}
+              >
+                <span className="dot" />
+                <span className={connected ? 'sr-only' : ''}>
+                  {connected ? 'Connected' : active.connection}
+                </span>
               </span>
-            </span>
-            {connected && <Invite key={active.id} session={active} run={run} />}
-          </>
-        )}
-        {start && session && (
-          <button className="link" onClick={() => showStart(false)}>
-            Back to room
-          </button>
-        )}
-        {(session || snapshot.busy) && (
+              {connected && <Invite key={active.id} session={active} run={run} />}
+            </>
+          )}
+          {start && session && (
+            <button className="link" onClick={() => showStart(false)}>
+              Back to room
+            </button>
+          )}
           <button
             className="quiet leave ml-auto"
             data-testid="leave"
@@ -104,8 +103,8 @@ function App() {
           >
             Exit SameCouch
           </button>
-        )}
-      </header>
+        </header>
+      )}
       {snapshot.sessions.map((room, i) =>
         room.idleWarning ? (
           <div

@@ -26,8 +26,7 @@
 * {
   min-width: 0;
 }
-svg,
-.brand img {
+svg {
   flex-shrink: 0;
 }
 body {
@@ -98,11 +97,6 @@ header {
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
   min-height: 51px;
-}
-.brand {
-  letter-spacing: -0.03em;
-  font-weight: 650;
-  font-size: 15px;
 }
 .welcome {
   padding: 20px 0;
@@ -528,10 +522,6 @@ footer {
 @media (max-width: 320px) {
   .shell {
     padding-inline: 10px;
-  }
-  .brand {
-    font-size: 14px;
-    gap: 5px;
   }
   .invite-controls {
     gap: 0;

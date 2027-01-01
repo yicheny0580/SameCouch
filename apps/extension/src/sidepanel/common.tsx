@@ -5,14 +5,6 @@ declare const SAMECOUCH_JOIN: string
 
 export type Run = (intent: Intent) => void
 export type Controls = { session: SessionView; run: Run }
-export function Brand() {
-  return (
-    <div className="brand flex items-center gap-2">
-      <img src="/couch.svg" alt="" width="22" height="22" />
-      SameCouch
-    </div>
-  )
-}
 
 export const ExtensionVersion = memo(function ExtensionVersion() {
   return (

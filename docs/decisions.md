@@ -108,7 +108,7 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 ## Reopening the side panel
 
-[D271–D276](decisions/18-panel-access.md) cover when to check sign-in, how long to reuse a success and how to verify the request count.
+[D271–D276](decisions/18-panel-access.md) cover when to check sign-in, how long to reuse a success and how to verify the request count. D277 explains when the panel needs a header.
 
 ## Component decisions
 

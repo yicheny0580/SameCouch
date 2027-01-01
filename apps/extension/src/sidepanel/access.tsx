@@ -13,7 +13,7 @@ function Progress() {
     return () => clearTimeout(timer)
   }, [])
   return visible ? (
-    <p className="hint" role="status">
+    <p className="hint py-5" role="status">
       Checking access…
     </p>
   ) : null

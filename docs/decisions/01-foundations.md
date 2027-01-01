@@ -21,7 +21,7 @@ SameCouch started as an independent Chromium extension for small groups. These c
 
 ## Experience and consent
 
-D217–D218 update the colors in D11 and retain the layout and couch icon.
+D217–D218 update the colors in D11. D277 leaves the side panel icon and title to Chrome.
 
 D173, D176 and D179–D189 update D17. A guest can now opt in to host shares for an already connected player. After a viewer opens the shared link, a toolbar click can grant access and finish connecting the player in the same step.
 
