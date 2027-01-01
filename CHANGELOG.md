@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5
+
+### Fixes
+
+- Avoid repeated sign-in checks when reopening SameCouch ([7e3d62ee](https://github.com/yicheny0580/SameCouch/commit/7e3d62ee7db34abb582d03062909e1ca2376e6b2))
+
 ## 0.2.4
 
 ### Features
