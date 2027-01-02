@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.6
+
+### Fixes
+
+- Remove the duplicate SameCouch title from the start screen ([9b83cfb6](https://github.com/yicheny0580/SameCouch/commit/9b83cfb6f92d3060654af72300d51c7209cb9eb4))
+- Let guests start the room from the video's Play button ([6ef98e31](https://github.com/yicheny0580/SameCouch/commit/6ef98e314e47c99a8400cb8a31f104026718d2b1))
+
 ## 0.2.5
 
 ### Fixes
