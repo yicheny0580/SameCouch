@@ -110,6 +110,10 @@ For **current setup** use [First deployment](identity-deploy.md). D93–D98 desc
 
 [D271–D276](decisions/18-panel-access.md) cover when to check sign-in, how long to reuse a success and how to verify the request count. D277 explains when the panel needs a header.
 
+## Starting a shared video
+
+[D278–D287](decisions/19-guest-playback.md) explain what a guest sees before player access, how a page Play survives loading and why the room can still wait.
+
 ## Component decisions
 
 These records live next to the code. They go deeper into the implementation than the project-wide decisions.

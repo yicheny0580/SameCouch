@@ -4,7 +4,7 @@ import { connect } from 'node:tls'
 import { expect, test, type BrowserContext, type Worker } from '@playwright/test'
 import { localIdentity, owner, site } from '../apps/worker/test/local-identity'
 import { baseURL, triggerAction } from './chromium'
-import { movie, position } from './friends'
+import { measureGap, movie, position } from './friends'
 import { nativePanel } from './native-panel'
 import { previewInvitation, previewProfile } from './preview'
 
@@ -322,6 +322,67 @@ test('a rejected pairing rechecks sign-in, but a mistyped code stays local', asy
     await expect(page.getByTestId('connected')).toHaveCount(0)
   } finally {
     await profile?.close()
+    await runtime.mf.dispose()
+  }
+})
+
+test('new guest can start playback only after their own tab connects', async () => {
+  const runtime = await localIdentity(owner, true)
+  const profiles: BrowserContext[] = []
+  try {
+    const tls = await loopback(runtime)
+    const first = await previewProfile(tls)
+    profiles.push(first)
+    const second = await previewProfile(tls)
+    profiles.push(second)
+    await signIn(first, runtime, await issueLink(runtime))
+    await signIn(second, runtime)
+    const a = await viewer(first)
+    const b = await viewer(second)
+    await a.page.goto(baseURL + '/basic')
+    await triggerAction(a.page, a.worker)
+    const host = await a.panel()
+    await host.click('create-share')
+    await expect.poll(() => host.visible('attached')).toBe(true)
+    const invitation = await host.invitation()
+    await previewInvitation(second, new URL(invitation).pathname)
+    await b.page.goto(invitation)
+    await b.page.locator('[data-join]').click()
+    await b.page.waitForFunction(() => !location.hash)
+    const guest = await b.panel()
+    await expect.poll(() => guest.visible('connected')).toBe(true)
+    expect(await guest.visible('play')).toBe(false)
+    expect(await guest.visible('choose')).toBe(false)
+    const [opened] = await Promise.all([second.waitForEvent('page'), guest.click('reopen')])
+    await expect(opened).toHaveURL(a.page.url())
+    await expect(movie(opened)).toHaveJSProperty('readyState', 4)
+    expect(await guest.visible('attached')).toBe(false)
+    await expect.poll(() => guest.visible('site-access')).toBe(true)
+    expect(await guest.visible('play')).toBe(false)
+    expect(await guest.visible('reopen')).toBe(false)
+    expect(await guest.visible('choose')).toBe(false)
+    for (const page of [a.page, opened]) await expect(movie(page)).toHaveJSProperty('paused', true)
+    await triggerAction(opened, b.worker)
+    await expect.poll(() => guest.visible('attached')).toBe(true)
+    // Exercise the site's own controls on the new tab first. A working
+    // panel Play alone doesn't prove the video can drive the room.
+    await expect.poll(() => guest.visible('play')).toBe(true)
+    await opened.getByTestId('fixture-play').click()
+    for (const page of [a.page, opened])
+      await expect.poll(() => position(movie(page))).toBeGreaterThan(0.5)
+    await expect
+      .poll(async () => (await measureGap(movie(a.page), movie(opened))).median ?? Infinity)
+      .toBeLessThanOrEqual(0.15)
+    await opened.getByTestId('fixture-pause').click()
+    for (const page of [a.page, opened]) await expect(movie(page)).toHaveJSProperty('paused', true)
+    await guest.click('play')
+    for (const page of [a.page, opened]) await expect(movie(page)).toHaveJSProperty('paused', false)
+    await guest.click('pause')
+    for (const page of [a.page, opened]) await expect(movie(page)).toHaveJSProperty('paused', true)
+    await guest.click('leave')
+    await host.click('leave')
+  } finally {
+    await Promise.allSettled(profiles.map((p) => p.close()))
     await runtime.mf.dispose()
   }
 })

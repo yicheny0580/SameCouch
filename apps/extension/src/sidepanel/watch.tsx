@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { Check, Info, Minus, Pause, Play, Plus, RotateCcw, RotateCw, X } from 'lucide-react'
-import { active, canControl, hasOtherPlayer, holds } from '@samecouch/sync-core/room'
+import { active, canControl, holds } from '@samecouch/sync-core/room'
 import { formatTime } from './api'
 import { SiteAccess } from './site-access'
 import { type Controls, Switch } from './common'
@@ -22,43 +22,81 @@ function useMediaClock(s: Controls['session']) {
   )
 }
 
-export function Watch(props: Controls) {
-  const s = props.session
-  if (!s.room.anchor || (!s.selected && !s.proposed && !hasOtherPlayer(s.room, s.me))) return null
-  return <Playback key={s.room.episode} {...props} />
+export function Watch({ session: s, run }: Controls) {
+  const { room } = s
+  if (!room.anchor) return null
+  const allowed = canControl(room, s.host) && s.connection === 'online'
+  const waiting = holds(room)
+    .map((m, _, group) => {
+      if (m === room.members[s.me]) return 'you'
+      if (m.state !== 'blocked') return m.name
+      return m.name + (group.length === 1 ? ' to check their video' : ' (player blocked)')
+    })
+    .join(', ')
+  const connected = s.selected && s.playbackReady
+  if (!connected && !waiting) return null
+  return (
+    <section className="player" aria-label="Playback">
+      {connected && (
+        <Playback
+          key={room.episode + '-' + s.selected?.generation}
+          session={s}
+          run={run}
+          allowed={allowed}
+          waiting={!!waiting}
+        />
+      )}
+      {waiting && (
+        <div className="notice flex items-center justify-between gap-2" role="status">
+          <span>Waiting for {waiting}</span>
+          {allowed && (connected || s.host) && (
+            <button className="link shrink-0" onClick={() => run({ action: 'continue' })}>
+              Continue now
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  )
 }
 
-function Playback({ session: s, run }: Controls) {
-  const { room } = s
+function Playback({
+  session: s,
+  run,
+  allowed,
+  waiting,
+}: Controls & { allowed: boolean; waiting: boolean }) {
+  const { room, selected } = s
   const current = useMediaClock(s)
   const anchor = room.anchor
   const [draft, setDraft] = useState<number>()
-  if (!anchor) return null
-  const title = s.selected?.label || anchor.title || 'Shared video'
-  const allowed = canControl(room, s.host) && s.connection === 'online'
-  const waiting = holds(room)
-    .map((m) => (m === room.members[s.me] ? 'you' : m.name))
-    .join(', ')
+  if (!anchor || !selected) return null
+  const title = selected.label || anchor.title || 'Shared video'
+  const target = { episode: room.episode, generation: selected.generation }
+  const canStart = s.playerState === 'ready' || s.playerState === 'ended'
   const viewers = Object.values(room.members).filter((m) => active(m.state))
   const finished = viewers.length > 0 && viewers.every((m) => m.state === 'ended')
   function seek(position: number) {
-    run({ action: 'seek', value: Math.max(0, Math.min(anchor?.duration || Infinity, position)) })
+    run({
+      action: 'seek',
+      target,
+      value: Math.max(0, Math.min(anchor?.duration || Infinity, position)),
+    })
   }
   function toggle() {
     if (finished) {
       seek(0)
-      if (!room.intent) run({ action: 'play' })
+      if (!room.intent) run({ action: 'play', target })
       return
     }
-    run({ action: room.intent ? 'pause' : 'play' })
+    run({ action: room.intent ? 'pause' : 'play', target })
   }
   return (
-    <section className="player" aria-label="Playback">
+    <>
       <h1 className="media-title" title={title}>
-        {!s.selected && 'Room · '}
         {title}
       </h1>
-      {s.selected && s.selected.mediaId !== anchor.mediaId && (
+      {selected.mediaId !== anchor.mediaId && (
         <p className="hint truncate" title={anchor.title}>
           Room timeline · {anchor.title}
         </p>
@@ -107,7 +145,7 @@ function Playback({ session: s, run }: Controls) {
             className="icon"
             aria-label="Back 10 seconds"
             disabled={!allowed}
-            onClick={() => run({ action: 'skip', value: -10 })}
+            onClick={() => run({ action: 'skip', value: -10, target })}
           >
             <RotateCcw size={16} />
             10
@@ -116,7 +154,7 @@ function Playback({ session: s, run }: Controls) {
             data-testid={finished ? 'replay' : room.intent ? 'pause' : 'play'}
             className="round"
             aria-label={finished ? 'Replay episode' : room.intent ? 'Pause room' : 'Play room'}
-            disabled={!allowed}
+            disabled={!allowed || (!room.intent && !canStart)}
             onClick={toggle}
           >
             {finished ? (
@@ -131,7 +169,7 @@ function Playback({ session: s, run }: Controls) {
             className="icon"
             aria-label="Forward 10 seconds"
             disabled={!allowed}
-            onClick={() => run({ action: 'skip', value: 10 })}
+            onClick={() => run({ action: 'skip', value: 10, target })}
           >
             10
             <RotateCw size={16} />
@@ -142,7 +180,7 @@ function Playback({ session: s, run }: Controls) {
           className="speed"
           value={anchor.rate}
           disabled={!allowed}
-          onChange={(e) => run({ action: 'rate', value: Number(e.target.value) })}
+          onChange={(e) => run({ action: 'rate', value: Number(e.target.value), target })}
         >
           {Array.from(new Set([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, anchor.rate]))
             .sort((a, b) => a - b)
@@ -153,17 +191,7 @@ function Playback({ session: s, run }: Controls) {
             ))}
         </select>
       </div>
-      {waiting && (
-        <div className="notice flex items-center justify-between gap-2" role="status">
-          <span>Waiting for {waiting}</span>
-          {allowed && (
-            <button className="link shrink-0" onClick={() => run({ action: 'continue' })}>
-              Continue now
-            </button>
-          )}
-        </div>
-      )}
-    </section>
+    </>
   )
 }
 
@@ -208,6 +236,16 @@ export function Settings({ session: s, run }: Controls) {
   const online = s.connection === 'online'
   return (
     <section className="settings" aria-label="Room settings">
+      {!s.host && (s.selected || s.followHost) && (
+        <Switch
+          testId="follow-host"
+          on={s.followHost}
+          onChange={() => run({ action: 'follow-host', on: !s.followHost })}
+          hint="Open videos the host shares in your connected tab for this room only."
+        >
+          Auto-open new videos from the host
+        </Switch>
+      )}
       <Switch
         testId="couch"
         on={s.room.couch}
@@ -238,6 +276,7 @@ export function Settings({ session: s, run }: Controls) {
           Host-only controls
         </Switch>
       ) : (
+        !s.selected &&
         s.room.locked && (
           <p className="hint">
             {s.room.hostAbsentSince !== undefined

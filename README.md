@@ -20,8 +20,8 @@ pnpm dev:dual
 Two temporary Chromium profiles open the same test movie. Open SameCouch from the toolbar in each one.
 
 1. **Left** — Choose **Create room and share video**, then **Copy invite**.
-2. **Right** — Paste into **Invite link or code**, choose **Join**, then **Attach my video**.
-3. Play on the left. Pause on the right. Both clocks should stop together. If Chrome blocks playback, choose **Click to play** on the affected video. Refresh one video and check that it returns to the room.
+2. **Right** — Paste into **Invite link or code**, choose **Join**, then **Sync this tab**. From an invitation page, **Open and sync** opens the shared video instead.
+3. Once you see **Synced**, press Play on the right-hand video itself. Pause on the left. Both clocks should stop together. If Chrome blocks playback, choose **Click to play** on the affected video. Refresh one video and check that it returns to the room.
 
 Closing either browser ends the demo. The local relay is reachable only on this machine. For two computers, use the [hosted build](docs/release.md#install-the-github-release).
 

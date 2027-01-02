@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react'
-import { ExternalLink, MonitorPlay, Unplug } from 'lucide-react'
+import { Check, ExternalLink, MonitorPlay, Unplug } from 'lucide-react'
 import { canControl, hasOtherPlayer } from '@samecouch/sync-core/room'
 import { keyFor } from '../shared'
-import { currentTab, requestHost, type VideoTab } from './api'
-import { Switch, type Controls } from './common'
+import { currentTab, formatTime, requestHost, videoPage, type ActiveTab } from './api'
+import type { Controls } from './common'
 import { localHint, Picker, roomHint } from './picker'
+import { SiteAccess } from './site-access'
 
-export function Attachment({ session: s, run, tab }: Controls & { tab?: VideoTab }) {
+export function Attachment({ session: s, run, activeTab }: Controls & { activeTab?: ActiveTab }) {
+  const tab = activeTab?.video
   const chooseButton = useRef<HTMLButtonElement>(null)
   const [manual, setManual] = useState(false)
   const [mode, setMode] = useState<boolean>()
@@ -35,21 +37,22 @@ export function Attachment({ session: s, run, tab }: Controls & { tab?: VideoTab
   // A new room video resets everyone except the person sharing it to waiting.
   // A viewer browsing away from their player instead stays ready, missing or away.
   const receiving = otherPage && s.presence === 'waiting'
-  const preferOpen = !!(destination && others && (missingAccess || receiving))
   const preferNew = s.host && allowed && !share && (otherPage || previewHere) && !receiving
-  const start = async (choose: boolean, publish: boolean, target?: VideoTab) => {
+  const joining = !!anchor && !selected && !share && !preferNew
+  const preferOpen = !!(joining && destination && tab?.page !== anchor.mediaId)
+  const showPicker = picker || (canChoose && !joining && !s.opening)
+  const start = async (choose: boolean, publish: boolean) => {
     setWarning('')
     setManual(choose)
     setMode(publish)
-    const targetTab = target ?? (await currentTab()).video
-    if (choose && !targetTab.page && !target) return
+    const targetTab = (await currentTab()).video
+    if (choose && !targetTab.page) return
     if (targetTab.tabId < 0) {
       setWarning('Select a video tab.')
       return
     }
     if (
       !choose &&
-      !target &&
       tab &&
       (targetTab.tabId !== tab.tabId || (tab.page && targetTab.page !== tab.page))
     ) {
@@ -60,15 +63,20 @@ export function Attachment({ session: s, run, tab }: Controls & { tab?: VideoTab
     else if (publish) run({ action: 'share', episode, ...targetTab })
     else run({ action: 'attach', ...targetTab })
   }
-  const request = async (host: string) => {
+  const checkVideoTab = async (frame?: string) => {
+    const tabId = s.scanTab
+    if (tabId === undefined) return
+    // Only the original tab can consume this grant, even if focus has moved.
+    const opened = await chrome.tabs.get(tabId).catch(() => undefined)
+    const page = videoPage(opened?.url)
+    if (page && !opened?.pendingUrl && !opened?.discarded)
+      run({ action: 'check-video-tab', tabId, episode, page, frame })
+  }
+  const request = async (frame: string) => {
+    setWarning('')
     try {
-      if (await requestHost(host)) {
-        await start(
-          picker,
-          mode ?? (share || preferNew),
-          s.scanTab === undefined ? undefined : { tabId: s.scanTab },
-        )
-      } else setWarning('Access declined. Choose another player or retry.')
+      if (await requestHost(frame)) await checkVideoTab(frame)
+      else setWarning('Access declined. Choose another player or retry.')
     } catch {
       setWarning('Chrome couldn’t grant access to this player. Try again.')
     }
@@ -84,14 +92,25 @@ export function Attachment({ session: s, run, tab }: Controls & { tab?: VideoTab
   const canStart = canChoose && !s.opening && (!selected || different)
   const busy = !canPlay || s.searching || s.sharing
   const notice = warning || s.detail || (!s.proposed && !s.opening && s.notice)
+  const synced =
+    canPlay && s.playbackReady && s.playerState === 'ready' && !s.syncIssue && !s.manualAd
   const primary = 'button primary grow'
+  const cancel = (
+    <button className="quiet" onClick={() => stopSearch('cancel')}>
+      Cancel
+    </button>
+  )
   const open = destination && (
     <button
       data-testid="reopen"
       disabled={busy}
       aria-description={destination}
       className={preferOpen ? primary : 'link flex items-center gap-1'}
-      onClick={() => run({ action: 'reopen' })}
+      onClick={() => {
+        setWarning('')
+        setMode(false)
+        run({ action: 'reopen', episode })
+      }}
     >
       <ExternalLink size={13} />
       {preferOpen
@@ -114,7 +133,9 @@ export function Attachment({ session: s, run, tab }: Controls & { tab?: VideoTab
           ? 'Searching…'
           : share
             ? 'Share current video'
-            : 'Attach my video'}
+            : preferOpen
+              ? 'Sync this tab instead'
+              : 'Sync this tab'}
     </button>
   )
   const newVideo = allowed && !share && tab?.page && (
@@ -135,6 +156,11 @@ export function Attachment({ session: s, run, tab }: Controls & { tab?: VideoTab
         if (e.key === 'Escape' && picker) stopSearch('cancel')
       }}
     >
+      {!selected && anchor && (others || s.proposed) && !picker && (
+        <h1 className="media-title" title={anchor.title}>
+          Room · {anchor.title || 'Shared video'}
+        </h1>
+      )}
       {different && !picker && canChoose && tab.page && (
         <div className="transfer flex items-center gap-2">
           {allowed && (
@@ -155,7 +181,7 @@ export function Attachment({ session: s, run, tab }: Controls & { tab?: VideoTab
             disabled={busy}
             onClick={() => void start(false, false)}
           >
-            Match room time
+            Sync this tab
           </button>
         </div>
       )}
@@ -164,19 +190,39 @@ export function Attachment({ session: s, run, tab }: Controls & { tab?: VideoTab
           {destination}
         </span>
       )}
+      {s.opening &&
+        !picker &&
+        (s.accessOrigin ? (
+          <SiteAccess
+            url={s.accessOrigin}
+            onGranted={() => void checkVideoTab()}
+            toolbar={tab?.tabId === s.scanTab ? activeTab : undefined}
+          >
+            {cancel}
+          </SiteAccess>
+        ) : (
+          <div className="flex items-center justify-between gap-2">
+            <p className="hint" role="status">
+              {s.notice ?? (s.searching ? 'Looking for the video…' : 'Opening video…')}
+            </p>
+            {cancel}
+          </div>
+        ))}
       <div className="source-row flex items-center gap-2">
-        {s.opening && !picker && (
-          <p className="hint grow" role="status">
-            {s.notice ?? 'Opening video…'}
-          </p>
-        )}
         {selected && (
           <span
             className="attached flex items-center gap-2 grow"
             title={selected.title}
             data-testid="attached"
           >
-            <MonitorPlay size={15} />
+            {synced ? (
+              <strong className="ready flex items-center gap-1 shrink-0">
+                <Check size={14} />
+                Synced
+              </strong>
+            ) : (
+              <MonitorPlay size={15} />
+            )}
             <span className="truncate">{source}</span>
             {!!number && <span className="shrink-0">· Video {number}</span>}
           </span>
@@ -190,16 +236,16 @@ export function Attachment({ session: s, run, tab }: Controls & { tab?: VideoTab
           </p>
         )}
         {picker && !selected && <strong className="grow">Choose video</strong>}
-        {canChoose && (
+        {showPicker && (
           <button
-            className={picker ? 'quiet' : 'button outline'}
+            className="quiet"
             data-testid="choose"
             ref={chooseButton}
             aria-expanded={picker}
             disabled={!picker && (!canPlay || s.sharing || (!anchor && !allowed))}
             onClick={() => (picker ? stopSearch('cancel') : void start(true, share || preferNew))}
           >
-            {picker ? 'Cancel' : 'Choose video'}
+            {picker ? 'Cancel' : selected ? 'Switch video' : 'Other tabs'}
           </button>
         )}
         {selected && !picker && (
@@ -213,36 +259,52 @@ export function Attachment({ session: s, run, tab }: Controls & { tab?: VideoTab
           </button>
         )}
       </div>
-      {!s.host && !picker && (selected || s.followHost) && (
-        <Switch
-          testId="follow-host"
-          on={s.followHost}
-          onChange={() => run({ action: 'follow-host', on: !s.followHost })}
-          hint="Open videos the host shares in your connected tab for this room only."
-        >
-          Follow host{' '}
-          <span className="secondary">
-            {selected || s.opening || s.searching ? 'Open shared videos' : 'Attach to resume'}
-          </span>
-        </Switch>
-      )}
+      {selected &&
+        !picker &&
+        !notice &&
+        !different &&
+        synced &&
+        !s.host &&
+        (!allowed ? (
+          <p className="hint" role="status">
+            {s.room.hostAbsentSince !== undefined
+              ? 'Waiting for the host to reconnect.'
+              : 'Only the host can control playback.'}
+          </p>
+        ) : (
+          others &&
+          !s.room.intent &&
+          !s.waiting && (
+            <p className="hint" role="status">
+              Press Play on the video to start for everyone.
+            </p>
+          )
+        ))}
       {picker && (
         <Picker
           activeTab={tab}
           session={s}
           run={run}
-          share={allowed && (mode ?? (share || preferNew))}
+          share={allowed && !joining && (mode ?? (share || preferNew))}
           change={setMode}
-          canSwitch={!!anchor && allowed}
+          canSwitch={!!anchor && allowed && !joining}
           collapse={() => stopSearch('collapse')}
           close={() => setManual(false)}
         />
       )}
-      {!picker && canStart && !selected && anchor && !(preferOpen && missingAccess) && (
+      {joining && !picker && canStart && preferOpen && useTab}
+      {!joining && !picker && canStart && !selected && anchor && (
         <div className="source-links flex items-center justify-between gap-2 flex-wrap">
-          {preferOpen ? useTab : open}
-          {preferNew ? useTab : newVideo}
+          {open}
+          {preferNew && useTab}
         </div>
+      )}
+      {selected && canPlay && !s.playbackReady && !notice && !picker && (
+        <p className="hint" role="status">
+          {s.playerState === 'in_ad'
+            ? 'Waiting for the ad to finish.'
+            : 'Syncing to ' + formatTime(s.current) + '…'}
+        </p>
       )}
       {!anchor && !selected && !picker && tab?.page && (
         <p className="hint">
@@ -251,17 +313,26 @@ export function Attachment({ session: s, run, tab }: Controls & { tab?: VideoTab
             : 'Waiting for the host to share a video.'}
         </p>
       )}
-      {(picker || !selected || different) &&
-        s.scanHosts.map((host) => (
-          <button
-            key={host}
-            className="link"
-            title="Only allow access if your video is embedded on this site."
-            onClick={() => void request(host)}
-          >
-            Allow player on {new URL(host).host}
-          </button>
-        ))}
+      {s.scanTab !== undefined &&
+        s.scanHosts.length > 0 &&
+        !s.sharing &&
+        (picker || !selected || different) &&
+        (!s.searching || s.notice) && (
+          <details key={s.scanTab}>
+            <summary className="link">Video missing?</summary>
+            <div className="grid gap-2 mt-1">
+              <p className="hint">
+                If the video is embedded, allow only the site you recognize as its player. Chrome
+                remembers this choice.
+              </p>
+              {s.scanHosts.map((host) => (
+                <button key={host} className="link" onClick={() => void request(host)}>
+                  Always allow on {new URL(host).host}
+                </button>
+              ))}
+            </div>
+          </details>
+        )}
       {s.proposed && !picker && (!preview || previewHere) && (
         <div className="notice grid gap-2">
           <strong>Next · {s.proposed.title}</strong>

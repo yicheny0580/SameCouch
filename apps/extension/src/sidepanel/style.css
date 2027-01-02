@@ -312,8 +312,8 @@ header {
 .attachment .notice {
   margin-top: 0;
 }
-.source-row .outline {
-  flex-shrink: 0;
+.attachment .site-access .button {
+  overflow-wrap: anywhere;
 }
 .source-links .link {
   font-size: 12px;

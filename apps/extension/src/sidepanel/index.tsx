@@ -17,7 +17,6 @@ const exitHint = 'Leave all rooms on this profile. You stay signed in.'
 const empty: PanelState = { to: 'panel', sessions: [], busy: false }
 
 function App() {
-  const tab = useActiveTab()
   const [received, update] = useState<PanelState>()
   const snapshot = received ?? empty
   const [choice, choose] = useState<string>()
@@ -26,6 +25,7 @@ function App() {
   const [formKey, resetForm] = useState(0)
   const [error, showError] = useState('')
   const session = snapshot.sessions.find((s) => s.id === choice) ?? snapshot.sessions[0]
+  const tab = useActiveTab(start ? undefined : session)
   const run = (intent: Intent, roomId = session?.id) => {
     showError('')
     // The last room can disappear before Chrome closes the native panel.
@@ -151,7 +151,7 @@ function App() {
               ))}
             </select>
           )}
-          <Attachment key={active.room.episode} session={active} run={run} tab={tab?.video} />
+          <Attachment key={active.room.episode} session={active} run={run} activeTab={tab} />
           <Watch session={active} run={run} />
           {active.selected && <Alignment session={active} run={run} />}
           <Settings session={active} run={run} />

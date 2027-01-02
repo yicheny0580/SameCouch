@@ -17,7 +17,7 @@ test('Follow host waits through previews, follows explicit shares in place and s
   await expect.poll(() => position(mia.video)).toBeGreaterThan(75)
   const sam = await connect(guest, 'Sam', await mia.panel.getByTestId('invite').inputValue())
   await expectTogether(mia, sam)
-  const follow = sam.panel.getByRole('switch', { name: /Follow host/ })
+  const follow = sam.panel.getByRole('switch', { name: 'Auto-open new videos from the host' })
   await expect(mia.panel.getByTestId('follow-host')).toHaveCount(0)
   await expect(follow).not.toBeChecked()
   await follow.click()
@@ -145,8 +145,10 @@ test('a slow shared player connects without asking for a retry or a second tab',
   await sam.page.waitForFunction(() => performance.now() >= 3500)
   await expect(sam.panel.getByText(/try again|attach to resume/i)).toHaveCount(0)
   await expect(sam.panel.getByTestId('reopen')).toHaveCount(0)
-  await expect(sam.panel.getByText('Opening video…')).toBeVisible()
-  await expect(sam.panel.getByTestId('choose')).toBeEnabled()
+  await expect(sam.panel.getByText('Start the video on this page to sync.')).toBeVisible()
+  await expect(sam.panel.getByTestId('choose')).toHaveCount(0)
+  await expect(sam.panel.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled()
+  await expect(sam.panel.getByTestId('play')).toHaveCount(0)
   await sam.page.evaluate(() => {
     const video = document.createElement('video')
     video.id = 'movie'

@@ -87,6 +87,7 @@ export class Session {
   private connectedAt = 0
   private restorePlayer?: Selected
   private readyOnce = false
+  private playerState?: Report['state']
   private warned = false
 
   constructor(
@@ -153,6 +154,9 @@ export class Session {
   }
   private get allowed() {
     return canControl(this.room, this.transport.host)
+  }
+  private get playbackReady() {
+    return !!this.selection.current && this.readyOnce && this.playerState !== 'blocked'
   }
   private get now() {
     return this.transport.now()
@@ -236,6 +240,7 @@ export class Session {
       this.manualAd = false
       this.detectedAd = false
       this.readyOnce = false
+      this.playerState = undefined
       this.requested = undefined
       this.lostAt = undefined
       this.pendingState = undefined
@@ -377,6 +382,7 @@ export class Session {
     // recovery deadline until the driver reports something besides buffering.
     if (this.self && active(this.self.state)) this.lostAt ??= Date.now()
     this.readyOnce = false
+    this.playerState = undefined
     this.skipped = false
     this.pendingState = undefined
     this.requested = undefined
@@ -512,7 +518,7 @@ export class Session {
     this.effects.changed()
   }
 
-  private sync(matchTime = false) {
+  private sync(request?: 'match-time' | 'start') {
     const { anchor, episode, seekRev } = this.room
     const source = this.selection.current
     if (!source || !anchor || !this.transport.ready) return
@@ -540,7 +546,8 @@ export class Session {
         anchorRev: anchor.rev,
         control: this.allowed && !this.self?.next,
         precise: this.precise,
-        matchTime,
+        matchTime: request === 'match-time',
+        startHere: request === 'start',
       },
     })
   }
@@ -589,7 +596,9 @@ export class Session {
       return
     }
     const syncIssue = r.state === 'ready' && !this.manualAd ? r.syncIssue : undefined
-    if (this.detail !== r.detail || this.syncIssue !== syncIssue) {
+    if (this.detail !== r.detail || this.syncIssue !== syncIssue || this.playerState !== r.state) {
+      this.playerState = r.state
+      if (r.state === 'ready' || r.state === 'ended') this.readyOnce = true
       this.detail = r.detail
       this.syncIssue = syncIssue
       this.effects.changed()
@@ -600,7 +609,6 @@ export class Session {
     } else {
       this.lostAt = undefined
       this.pendingState = undefined
-      if (r.state === 'ready') this.readyOnce = true
       this.presence(this.manualAd ? 'in_ad' : r.state)
     }
     if (r.action && this.allowed && r.state === 'ready' && !this.manualAd) {
@@ -618,7 +626,8 @@ export class Session {
         this.transport.dispatch({ kind: 'pause', episode, frame })
       } else if (r.action === 'rate')
         this.transport.dispatch({ kind: 'rate', episode, rate: r.rate })
-      else this.transport.dispatch({ kind: r.action, episode })
+      else if (r.anchorRev === room.anchor?.rev)
+        this.transport.dispatch({ kind: r.action, episode })
     }
     if (this.lastReport - this.lastSync > 2900) this.sync()
   }
@@ -848,6 +857,7 @@ export class Session {
       case 'reopen':
         if (
           anchor &&
+          intent.episode === episode &&
           !this.opening &&
           !s.opening &&
           !s.current &&
@@ -865,6 +875,10 @@ export class Session {
           })
         }
         break
+      case 'check-video-tab':
+        // A Chrome permission prompt may outlive the tab, share or entire search.
+        if (intent.episode === episode) s.recheckAccess(intent.tabId, intent.page, intent.frame)
+        return
       case 'code':
         await this.code()
         break
@@ -889,21 +903,45 @@ export class Session {
         break
       case 'play':
       case 'pause':
+      case 'rate':
+      case 'skip':
+      case 'seek':
+        // A panel may still display the last snapshot after a close, navigation
+        // or player replacement. A room connection is not a player connection.
+        if (
+          !t.ready ||
+          !this.allowed ||
+          !anchor ||
+          !s.current ||
+          !this.playbackReady ||
+          intent.target?.episode !== episode ||
+          intent.target.generation !== s.current.generation ||
+          (intent.action === 'play' && this.playerState !== 'ready' && this.playerState !== 'ended')
+        )
+          return
+        if (
+          intent.action === 'play' &&
+          !this.room.intent &&
+          this.playerState === 'ready' &&
+          hasOtherPlayer(this.room, t.me) &&
+          !holds(this.room).length &&
+          position(anchor, this.now) + this.offset >= 0
+        ) {
+          // Normal shared start. Replay, deliberate holds and offset countdowns
+          // need the room clock to move first.
+          this.sync('start')
+        } else if (intent.action === 'rate') dispatch({ kind: 'rate', episode, rate: intent.value })
+        else if (intent.action === 'skip') dispatch({ kind: 'skip', episode, delta: intent.value })
+        else if (intent.action === 'seek')
+          dispatch({ kind: 'seek', episode, position: Math.max(0, intent.value) })
+        else dispatch({ kind: intent.action, episode })
+        break
       case 'continue':
         dispatch({ kind: intent.action, episode })
         break
       case 'lock':
       case 'couch':
         dispatch({ kind: intent.action, enabled: intent.on })
-        break
-      case 'rate':
-        dispatch({ kind: 'rate', episode, rate: intent.value })
-        break
-      case 'skip':
-        dispatch({ kind: 'skip', episode, delta: intent.value })
-        break
-      case 'seek':
-        dispatch({ kind: 'seek', episode, position: Math.max(0, intent.value) })
         break
       case 'match-time':
         if (
@@ -915,7 +953,7 @@ export class Session {
           !this.aligning &&
           !this.self?.next
         )
-          this.sync(true)
+          this.sync('match-time')
         return
       case 'set-offset':
         if (
@@ -1036,9 +1074,11 @@ export class Session {
       connectedAt: this.connectedAt,
       presence,
       selected: s.current,
+      playbackReady: this.playbackReady,
+      playerState: s.current ? this.playerState : undefined,
       candidates: s.candidates,
       scanTab: s.scanTab,
-      scanHosts: s.hosts,
+      scanHosts: s.requested ? s.hosts : [],
       searching: s.searching,
       picking: s.picking,
       sharing: s.sharing,
@@ -1054,6 +1094,7 @@ export class Session {
       followHost: this.followHost,
       precise: this.precise,
       reopenHost: link ? new URL(link).host : undefined,
+      accessOrigin: link && s.needsSiteAccess ? new URL(link).origin : undefined,
       proposed,
       confirmedNext: !!this.self?.next,
       localNext: !!s.pending,

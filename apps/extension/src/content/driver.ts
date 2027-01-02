@@ -20,6 +20,7 @@ const inputWindowMs = 160
 // This window only recognizes a local pause. It never delays a room update.
 const followerClickMs = 350
 const toggleWindowMs = 50
+const startTimeoutMs = 8000
 
 /** A binding is never reused across room episodes or physical player replacements. */
 export class Driver implements MediaDriver<DriverSync> {
@@ -48,6 +49,7 @@ export class Driver implements MediaDriver<DriverSync> {
   private lastState?: Report['state']
   private lastDetail?: string
   private readonly pending = new Map<Action, number>()
+  private start?: { time: number; until: number; native: boolean; check?: number }
   private playbackEventUntil = 0
   private publishTimer = 0
   private pressed?: { id: number; last: number }
@@ -79,9 +81,10 @@ export class Driver implements MediaDriver<DriverSync> {
     for (const event of ['play', 'pause', 'seeking', 'ratechange']) {
       this.video.addEventListener(event, this.onMedia, options)
     }
-    for (const event of ['canplay', 'seeked', 'playing']) {
+    for (const event of ['canplay', 'seeked']) {
       this.video.addEventListener(event, () => this.tick(), options)
     }
+    this.video.addEventListener('playing', this.onPlaying, options)
     this.video.addEventListener('emptied', this.reset, options)
     this.video.addEventListener('ended', this.finish, options)
     this.update(goal)
@@ -117,7 +120,7 @@ export class Driver implements MediaDriver<DriverSync> {
       this.video,
       () =>
         this.valid() &&
-        this.goal.playing &&
+        (this.goal.playing || !!this.start) &&
         this.resumeTimer === undefined &&
         !this.beforeStart(performance.now()) &&
         !this.quarantined() &&
@@ -150,6 +153,7 @@ export class Driver implements MediaDriver<DriverSync> {
     )
       return
     const now = performance.now()
+    if (goal.anchorRev !== this.goal.anchorRev || !goal.control) this.cancelStart()
     if (holdRev !== previousHold) this.lastState = undefined
     const adjusted = (goal.offset ?? 0) !== (this.goal.offset ?? 0)
     const match = goal.matchTime && this.syncIssue === 'drifted'
@@ -211,6 +215,8 @@ export class Driver implements MediaDriver<DriverSync> {
     this.goal = goal
     this.anchorAt = now - Math.max(0, Date.now() - goal.at)
     this.freshUntil = now + leaseMs
+    if (goal.startHere && goal.control && !goal.playing && !this.start && !this.ended)
+      this.start = { time: this.video.currentTime, until: now + startTimeoutMs, native: false }
     this.tick()
   }
 
@@ -225,6 +231,7 @@ export class Driver implements MediaDriver<DriverSync> {
   }
 
   private readonly reset = (): void => {
+    this.cancelStart()
     this.cancelMarkerWait()
     this.cancelResume()
     this.active = false
@@ -240,6 +247,51 @@ export class Driver implements MediaDriver<DriverSync> {
     this.correctionDue = 0
   }
 
+  private cancelStart(): void {
+    if (!this.start) return
+    clearTimeout(this.start.check)
+    this.start = undefined
+    if (this.autoplay.blocked || this.autoplay.busy) {
+      this.autoplay.close()
+      this.autoplay = this.makeAutoplay()
+    }
+  }
+
+  // play() can resolve even when a site immediately pauses again. Keep the
+  // room paused until this exact player advances. Reuse the usual muted retry
+  // and in-page gesture when the browser requires one.
+  private startLocally(now: number): void {
+    const { start, video } = this
+    if (!start) return
+    if (this.autoplay.blocked && video.paused) {
+      start.until = now + startTimeoutMs
+      this.report('blocked', 'Click to play on the video')
+      return
+    }
+    if (video.seeking || video.paused || video.readyState < 3) {
+      // The first seek to the shared position is not proof of playback.
+      start.time = video.currentTime
+      if (video.paused && !video.seeking && !start.native) void this.autoplay.play()
+    }
+    if (start.check === undefined && !video.paused && !video.seeking && video.readyState >= 3) {
+      start.time = video.currentTime
+      start.check = window.setTimeout(() => this.tick(), toggleWindowMs)
+    } else if (
+      !video.paused &&
+      !video.seeking &&
+      !this.autoplay.busy &&
+      video.readyState >= 3 &&
+      video.currentTime > start.time
+    ) {
+      this.cancelStart()
+      this.active = true
+      this.awaiting = { action: 'play', until: now + 900 }
+      this.report('ready', undefined, { action: 'play', anchorRev: this.goal.anchorRev })
+      return
+    }
+    this.report('buffering')
+  }
+
   private readonly finish = (): void => {
     if (!this.valid() || this.quarantined() || !this.video.ended) return
     this.ended = true
@@ -250,7 +302,7 @@ export class Driver implements MediaDriver<DriverSync> {
   private readonly gesture = (event: Event): boolean => {
     if (
       !event.isTrusted ||
-      !this.active ||
+      (!this.active && (!this.goal.control || this.goal.playing || this.awaitingSite)) ||
       (!this.goal.control && event.type === 'pointerdown') ||
       !this.valid() ||
       this.quarantined()
@@ -265,6 +317,26 @@ export class Driver implements MediaDriver<DriverSync> {
     )
       return false
     if (target instanceof HTMLVideoElement && target !== this.video) return false
+    if (!this.active && target !== this.video) {
+      // A fresh player can already have its own Play button, even before
+      // metadata or an initial seek. Ignore unrelated activity on the page.
+      const container = this.video.parentElement?.parentElement
+      const control =
+        target instanceof Element &&
+        target.closest('button,[role=button]') &&
+        container &&
+        container !== document.body &&
+        container !== document.documentElement &&
+        container.contains(target)
+      const rect = this.video.getBoundingClientRect()
+      const overVideo =
+        event instanceof MouseEvent &&
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom
+      if (!control && !overVideo) return false
+    }
     const now = performance.now()
     const playing = !this.video.paused
     if (!this.goal.control) {
@@ -315,6 +387,21 @@ export class Driver implements MediaDriver<DriverSync> {
     this.publishTimer = 0
   }
 
+  private readonly onPlaying = (event: Event): void => {
+    // The website's own Play button can satisfy a blocked autoplay too. A
+    // successful start does not dismiss a separate request to unmute.
+    if (
+      event.isTrusted &&
+      this.autoplay.blocked &&
+      !this.video.paused &&
+      !this.video.seeking &&
+      this.valid() &&
+      !this.quarantined()
+    )
+      this.autoplay.dismissPrompt()
+    this.tick()
+  }
+
   private readonly onMedia = (event: Event): void => {
     const { video } = this
     const now = performance.now()
@@ -324,7 +411,26 @@ export class Driver implements MediaDriver<DriverSync> {
     if (event.type === 'pause')
       this.unexpectedPause = this.goal.playing && !this.beforeStart(now) && !this.intent.recent(now)
     if (event.type === 'play') this.unexpectedPause = false
-    if (!this.active || video.ended) return
+    if (video.ended) return
+    if (this.start?.native && event.type === 'pause' && video.paused) this.cancelStart()
+    if (!this.active) {
+      if (
+        event.type === 'play' &&
+        !video.paused &&
+        this.goal.control &&
+        !this.goal.playing &&
+        !this.start &&
+        !this.awaitingSite &&
+        !this.quarantined() &&
+        this.intent.accept('play', 1, now)
+      ) {
+        // Keep a real click through the initial seek. Never turn a site's
+        // automatic start, or a click on its own, into a room instruction.
+        this.start = { time: video.currentTime, until: now + startTimeoutMs, native: true }
+        this.tick()
+      }
+      return
+    }
     if (!this.goal.control) {
       // Resume through the normal ad, stall and autoplay checks without
       // waiting for the next 250 ms tick. The gesture was consumed above.
@@ -495,6 +601,7 @@ export class Driver implements MediaDriver<DriverSync> {
     const now = performance.now()
     const block = siteBlock(video)
     if (block) {
+      this.cancelStart()
       if (!this.awaitingSite) {
         this.awaitingSite = true
         this.active = false
@@ -535,16 +642,20 @@ export class Driver implements MediaDriver<DriverSync> {
     if (playing || video.error || video.readyState >= 2) this.restorePreload()
     else this.prepareFrame()
     if (video.error) {
+      this.cancelStart()
       this.active = false
       this.report('blocked', 'Check the selected video')
       return
+    }
+    if (this.start && (waiting || (now >= this.start.until && !this.autoplay.blocked))) {
+      this.cancelStart()
     }
     // A native click changes paused immediately. A sync pass can run before
     // the queued media event. Give that event time to arrive without treating
     // the click alone as a command or delaying a new room goal.
     if (goal.control && !waiting && video.paused === playing && now < this.playbackEventUntil)
       return
-    if (!playing && !video.paused && (waiting || video.readyState >= 1)) {
+    if (!playing && !this.start && !video.paused && (waiting || video.readyState >= 1)) {
       this.intent.expect('pause', 0, now)
       pauseLocal(video)
     }
@@ -630,6 +741,10 @@ export class Driver implements MediaDriver<DriverSync> {
         }
       }
     }
+    if (this.start) {
+      this.startLocally(now)
+      return
+    }
     if (playing && video.paused && !video.seeking && (!pastEnd || finalFrames))
       void this.autoplay.play()
     if (this.autoplay.blocked && !waiting) {
@@ -661,6 +776,7 @@ export class Driver implements MediaDriver<DriverSync> {
   close(pause: boolean, restore = true): void {
     if (this.closed) return
     this.closed = true
+    this.cancelStart()
     this.listeners.abort()
     this.cancelMarkerWait()
     this.cancelResume()

@@ -1,6 +1,96 @@
-import { expect } from '@playwright/test'
+import { expect, type Locator } from '@playwright/test'
 import { baseURL } from './chromium'
-import { movie, openPanel, expectTogether, position, test, trackPause } from './friends'
+import { fillInvite, movie, openPanel, expectTogether, position, test, trackPause } from './friends'
+
+test('a guest presses Play on the newly opened page before the movie loads', async ({ start }) => {
+  const { mia, guest } = await start('/basic', '/strict-csp')
+  await mia.page.getByTestId('fixture-seek').click()
+  await expect(mia.panel.getByTestId('seek')).toHaveAttribute('aria-valuetext', '01:14')
+  const panel = await openPanel(guest)
+  await fillInvite(panel, await mia.panel.getByTestId('invite').inputValue())
+  await panel.getByTestId('join').click()
+  await expect(panel.getByTestId('reopen')).toBeEnabled()
+  // Hold media bytes, not the page or the extension. Reproduce a player
+  // whose own Play control is usable before it has decoded its first frame.
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await guest.context().route(baseURL + '/media/movie.mp4', async (route) => {
+    await gate
+    await route.continue()
+  })
+  const [page] = await Promise.all([
+    guest.context().waitForEvent('page'),
+    panel.getByTestId('reopen').click(),
+  ])
+  const video = movie(page)
+  try {
+    await expect(panel.getByTestId('attached')).toBeVisible()
+    await expect(video).toHaveJSProperty('readyState', 0)
+    await page.getByTestId('fixture-play').click()
+    await expect(video).toHaveJSProperty('paused', false)
+    await expect(mia.video).toHaveJSProperty('paused', true)
+  } finally {
+    release()
+  }
+  await expect.poll(() => position(mia.video)).toBeGreaterThan(74.4)
+  await expectTogether(mia, { page, panel, video })
+  await page.getByTestId('fixture-pause').click()
+  await expect(mia.video).toHaveJSProperty('paused', true)
+  await expect(video).toHaveJSProperty('paused', true)
+})
+
+async function stopStarts(video: Locator) {
+  // Some sites accept play() and immediately undo it. Keep the real media
+  // element and the browser's playback events, including the recovery click.
+  const release = await video.evaluateHandle((node) => {
+    const video = node as HTMLVideoElement
+    const controller = new AbortController()
+    video.addEventListener('play', () => video.pause(), { signal: controller.signal })
+    return () => controller.abort()
+  })
+  return async () => {
+    await release.evaluate((stop) => stop())
+    await release.dispose()
+  }
+}
+
+test('a guest whose site immediately stops playback does not start the host alone', async ({
+  pair,
+}) => {
+  const { mia, sam } = await pair('/basic')
+  const release = await stopStarts(sam.video)
+  await sam.panel.getByTestId('play').click()
+  const prompt = sam.page.locator('[data-samecouch-prompt]')
+  await expect(prompt).toHaveText('Click to play')
+  await expect(sam.video).toHaveJSProperty('paused', true)
+  expect(await position(mia.video)).toBe(0)
+  await expect(mia.video).toHaveJSProperty('paused', true)
+  await release()
+  await prompt.click()
+  await expectTogether(mia, sam)
+  await sam.panel.getByTestId('pause').click()
+  await expect(mia.video).toHaveJSProperty('paused', true)
+})
+
+test('a blocked guest can release the room wait with the website’s own Play button', async ({
+  pair,
+}) => {
+  const { mia, sam } = await pair('/basic')
+  const release = await stopStarts(sam.video)
+  await mia.page.getByTestId('fixture-play').click()
+  const prompt = sam.page.locator('[data-samecouch-prompt]')
+  await expect(prompt).toHaveText('Click to play')
+  await expect(mia.panel.getByText(/to check their video/)).toBeVisible()
+  await expect(mia.video).toHaveJSProperty('paused', true)
+  await release()
+  await sam.page.getByTestId('fixture-play').click()
+  await expect(prompt).toHaveCount(0)
+  await expectTogether(mia, sam)
+  await sam.page.getByTestId('fixture-pause').click()
+  await expect(mia.video).toHaveJSProperty('paused', true)
+})
 
 test('two profiles play, recover blocked autoplay and keep the latest seek across refresh', async ({
   pair,
@@ -10,6 +100,9 @@ test('two profiles play, recover blocked autoplay and keep the latest seek acros
   // with userGesture:true would change the result even if it only read currentTime.
   await mia.panel.getByTestId('play').click()
   await expect(mia.video).toHaveJSProperty('paused', false)
+  // The initiating player moves first. Even polling the other page for its
+  // prompt before the room starts can accidentally grant a playback gesture.
+  await expect(sam.panel.getByText('Click to unmute on the video')).toBeVisible()
   const prompt = sam.page.locator('[data-samecouch-prompt]')
   await expect(prompt).toHaveText('Click to unmute')
   await expect(sam.video).toHaveJSProperty('muted', true)

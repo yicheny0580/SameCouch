@@ -30,7 +30,7 @@ Keep the Store disclosure current for Google sign-in, verified email and Google 
 
 Before submission, [set up the reviewer account](access.md#chrome-web-store-reviewer) through the Store's private Test instructions. A new reviewer claims the link once. For repeat reviews or a second Chrome profile, use the same Google account to sign in normally. Only the owner can replace the reviewer. Include the following playback steps in the instructions.
 
-Install the item, sign in and open the [W3C example](https://www.w3.org/2010/05/video/mediaevents.html) in both profiles. Click `play()` then `pause()`. In the first profile, use the toolbar icon, **Create room and share video** and **Copy invite**. When reviewing **0.1.4**, use **Create room** and **Share current video** as separate actions. In the other profile, open the extension from the video tab, paste the invitation, choose **Join** and **Attach my video**. Check play, guest pause, guest seek, chat, refresh and explicit leave. The local build remains account-free.
+Install the item, sign in and open the [W3C example](https://www.w3.org/2010/05/video/mediaevents.html) in both profiles. Click `play()` then `pause()`. In the first profile, use the toolbar icon, **Create room and share video** and **Copy invite**. When reviewing **0.1.4**, use **Create room** and **Share current video** as separate actions. In the other profile, open the extension from the video tab, paste the invitation, choose **Join** and **Sync this tab** (**Attach my video** in 0.2.5). Start and pause from the guest’s web player, then repeat from the panel. Check guest seek, chat, refresh and explicit leave. The local build remains account-free.
 
 Share the enrollment link only in the confidential [Test instructions](https://developer.chrome.com/docs/webstore/cws-dashboard-test-instructions). Never put it in a public listing, issue, build, screenshot or this repository. Record the item version and verify the saved instructions in the dashboard. For manual submission, confirm whether publication after approval is automatic or staged.
 
@@ -78,8 +78,8 @@ assertion.runner_environment == 'github-hosted'
 From **0.2.0**, check the hosted [privacy notice](../apps/web/privacy.html) against [the guest controls](watch.md#when-the-host-changes-videos). The package check requires both switch names. The deployment check compares the entire notice with the build. Verify the behavior separately.
 
 1. With both switches off, have the host browse, refresh, then share a different video. The guest stays on their page until they choose **Open and sync**.
-2. Turn on **Follow host** in a connected guest tab. Only an explicit host share can open a supported video there. Check that leaving and joining a new room resets the choice.
-3. Turn off **Follow host**. Test **Follow this series** at the end of a recognized episode. Confirm that neither switch silently grants additional site access.
+2. Turn on **Auto-open new videos from the host** (**Follow host** in 0.2.5) in a connected guest tab. Only an explicit host share can open a supported video there. Check that leaving and joining a new room resets the choice.
+3. Turn off automatic opening. Test **Follow this series** at the end of a recognized episode. Confirm that neither switch silently grants additional site access.
 
 ## After approval
 

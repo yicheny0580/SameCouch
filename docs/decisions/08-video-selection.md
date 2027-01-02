@@ -1,10 +1,10 @@
 # Choosing and changing videos
 
-[Decision index](../decisions.md) · [Viewer guide](../watch.md) · [Verification](../verification.md)
+[Decision index](../decisions.md) · [Viewer guide](../watch.md) · [Verification](../verification.md) · [Guest playback](19-guest-playback.md)
 
 ## Playback and discovery
 
-D219 extends D174’s final player check to one-click sharing.
+D219 extends D174’s final player check to one-click sharing. D278–D287 update the first guest action, the label and placement of Follow host, and the treatment of a deliberate Play while the player loads.
 
 | Decision                                                                                         | Alternatives considered                                                                         | Reason and trade-off                                                                                                                                                                                              |
 | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

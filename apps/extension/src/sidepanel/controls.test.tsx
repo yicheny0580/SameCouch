@@ -18,7 +18,7 @@ function Welcome(props: ComponentProps<typeof WelcomeForm>) {
 }
 
 function Attachment(props: ComponentProps<typeof Source>) {
-  return <Source {...props} tab={useActiveTab()?.video} />
+  return <Source {...props} activeTab={useActiveTab(props.session)} />
 }
 
 const set = vi.fn()
@@ -30,6 +30,7 @@ const activated = { addListener: vi.fn(), removeListener: vi.fn() }
 const granted = { addListener: vi.fn(), removeListener: vi.fn() }
 const revoked = { addListener: vi.fn(), removeListener: vi.fn() }
 const messages = { addListener: vi.fn(), removeListener: vi.fn() }
+const getTab = vi.fn<() => Promise<Partial<chrome.tabs.Tab>>>()
 const tabs = vi.fn<() => Promise<Partial<chrome.tabs.Tab>[]>>()
 const run = vi.fn<(intent: Intent) => void>()
 const media = {
@@ -64,6 +65,7 @@ function sample(): SessionView {
     current: 94,
     connectedAt: 100,
     presence: 'ready',
+    playbackReady: false,
     candidates: [],
     scanHosts: [],
     searching: false,
@@ -110,6 +112,7 @@ beforeEach(() => {
     permissions: { request, contains, onAdded: granted, onRemoved: revoked },
     tabs: {
       getCurrent: containingTab,
+      get: getTab,
       query: tabs,
       update: vi.fn().mockResolvedValue({}),
       onActivated: activated,
@@ -126,9 +129,83 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 describe('panel controls', () => {
+  it('explains who needs to check a blocked player, without sharing their local reason', () => {
+    const s = sample()
+    s.selected = attachedPlayer()
+    s.playbackReady = true
+    s.playerState = 'ready'
+    s.room.couch = true
+    s.room.members.two = { ...s.room.members.one!, host: false, name: 'Ben', state: 'blocked' }
+    const view = render(<Watch session={s} run={run} />)
+    expect(screen.getByText('Waiting for Ben to check their video')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Continue now' })).toBeTruthy()
+    s.room.members.three = { ...s.room.members.two, name: 'Jen', state: 'buffering' }
+    view.rerender(<Watch session={s} run={run} />)
+    expect(screen.getByText('Waiting for Ben (player blocked), Jen')).toBeTruthy()
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes the room connection, local loading, shared controls and a host lock', async () => {
+    const s = sample()
+    s.host = false
+    s.selected = { ...attachedPlayer(), tabId: 10 }
+    s.room.members.two = { ...s.room.members.one!, host: true, name: 'Ben' }
+    s.playerState = 'buffering'
+    const panel = render(<Attachment session={s} run={run} />)
+    expect(await screen.findByText('Syncing to 01:34…')).toBeTruthy()
+    expect(screen.queryByText('Synced')).toBeNull()
+    s.playbackReady = true
+    s.playerState = 'ready'
+    panel.rerender(<Attachment session={s} run={run} />)
+    expect(screen.getByText('Synced')).toBeTruthy()
+    expect(screen.getByText(/Press Play on the video/)).toBeTruthy()
+    expect(screen.queryByTestId('follow-host')).toBeNull()
+    s.room.locked = true
+    panel.rerender(<Attachment session={s} run={run} />)
+    expect(screen.queryByText(/Press Play/)).toBeNull()
+    expect(screen.getByText('Only the host can control playback.')).toBeTruthy()
+    s.playerState = 'blocked'
+    s.playbackReady = false
+    s.detail = 'Click to play on the video'
+    panel.rerender(<Attachment session={s} run={run} />)
+    expect(screen.queryByText('Synced')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe(s.detail)
+  })
+
+  it('shows no remote control while joining, loading a player or waiting for site access', () => {
+    const s = sample()
+    s.host = false
+    s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: true }
+    const panel = render(<Watch session={s} run={run} />)
+    for (const change of [
+      {},
+      { opening: true },
+      { selected: attachedPlayer(), playerState: 'buffering' as const },
+      { selected: attachedPlayer(), playerState: 'blocked' as const },
+    ]) {
+      panel.rerender(<Watch session={{ ...s, ...change }} run={run} />)
+      expect(screen.queryByRole('button')).toBeNull()
+      expect(screen.queryByRole('slider')).toBeNull()
+      expect(screen.queryByLabelText('Room speed')).toBeNull()
+    }
+    panel.rerender(
+      <Watch
+        session={{ ...s, selected: attachedPlayer(), playbackReady: true, playerState: 'ready' }}
+        run={run}
+      />,
+    )
+    fireEvent.click(screen.getByLabelText('Play room'))
+    expect(run).toHaveBeenCalledExactlyOnceWith({
+      action: 'play',
+      target: { generation: 4, episode: s.room.episode },
+    })
+  })
+
   it('shows a quiet slow-player hint and offers a local catch-up only when ready', async () => {
     const s = sample()
     s.selected = { ...attachedPlayer(), tabId: 10 }
+    s.playbackReady = true
+    s.playerState = 'ready'
     s.syncIssue = 'slow'
     const view = render(<Attachment session={s} run={run} />)
     expect((await screen.findByRole('status')).textContent).toContain('Playback is slow')
@@ -144,7 +221,7 @@ describe('panel controls', () => {
       <Attachment session={{ ...s, selected: attachedPlayer(), syncIssue: 'drifted' }} run={run} />,
     )
     expect(screen.queryByRole('status')).toBeNull()
-    expect(screen.getAllByRole('button', { name: 'Match room time' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'Sync this tab' })).toHaveLength(1)
     view.rerender(<Attachment session={{ ...s, syncIssue: undefined }} run={run} />)
     expect(screen.queryByRole('status')).toBeNull()
   })
@@ -262,7 +339,7 @@ describe('panel controls', () => {
       expect(screen.getByText('www.youtube.com')).toBeTruthy()
       expect(screen.getByTestId('share').classList.contains('primary')).toBe(false)
       fireEvent.click(screen.getByTestId('reopen'))
-      expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'reopen' })
+      expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'reopen', episode: s.room.episode })
     },
   )
 
@@ -272,7 +349,10 @@ describe('panel controls', () => {
     s.presence = 'waiting'
     s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: true }
     render(<Attachment session={s} run={run} />)
-    const button = await screen.findByRole('button', { name: 'Attach my video' })
+    const button = await screen.findByRole('button', { name: 'Sync this tab' })
+    expect(screen.queryByTestId('choose')).toBeNull()
+    expect(screen.queryByTestId('reopen')).toBeNull()
+    expect(screen.queryByTestId('share-new')).toBeNull()
     await waitFor(() => expect(button.hasAttribute('disabled')).toBeFalsy())
     expect(button.classList.contains('primary')).toBe(true)
     fireEvent.click(button)
@@ -295,7 +375,7 @@ describe('panel controls', () => {
     )
     expect(screen.queryByText('Episode 1')).toBeNull()
     expect(screen.queryByRole('slider')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Choose video' }).textContent).toBe('Choose video')
+    expect(screen.getByRole('button', { name: 'Other tabs' }).textContent).toBe('Other tabs')
     fireEvent.click(await screen.findByRole('button', { name: 'Share current video' }))
     await waitFor(() =>
       expect(run).toHaveBeenCalledExactlyOnceWith({
@@ -316,9 +396,11 @@ describe('panel controls', () => {
     await waitFor(() => expect(screen.queryByTestId('share')).toBeNull())
     const open = screen.getByRole('button', { name: /Open and sync/ })
     expect(open.classList.contains('primary')).toBe(true)
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    expect(screen.getByRole('heading').textContent).toContain(media.title)
     expect(run).not.toHaveBeenCalled()
     fireEvent.click(open)
-    expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'reopen' })
+    expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'reopen', episode: s.room.episode })
   })
 
   it('keeps ungranted and invitation tabs out of the list and shows a visible choice for granted tabs', async () => {
@@ -332,7 +414,7 @@ describe('panel controls', () => {
       ])
     render(<Attachment session={sample()} run={run} />)
     await screen.findByText(/toolbar on the video tab/)
-    fireEvent.click(screen.getByRole('button', { name: 'Choose video' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Other tabs' }))
     expect(await screen.findByRole('button', { name: /Movie.*Tab 3/ })).toBeTruthy()
     expect(screen.queryByText('No access')).toBeNull()
     expect(screen.queryByText('Join room')).toBeNull()
@@ -371,12 +453,80 @@ describe('panel controls', () => {
     s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: true }
     s.scanTab = 11
     s.opening = true
-    s.notice = 'Click SameCouch in the video tab’s toolbar to sync.'
+    s.accessOrigin = new URL(media.mediaUrl).origin
     render(<Attachment session={s} run={run} />)
     expect(await screen.findByText(/toolbar/i)).toBeTruthy()
     expect(screen.queryByTestId('reopen')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Choose video' })).toBeTruthy()
+    expect(screen.queryByTestId('choose')).toBeNull()
     expect(run).not.toHaveBeenCalled()
+    const allow = await screen.findByRole('button', { name: 'Always allow on www.youtube.com' })
+    expect(screen.getByText('Not synced · Site access needed')).toBeTruthy()
+    request.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    fireEvent.click(allow)
+    await waitFor(() => expect(allow.hasAttribute('disabled')).toBe(false))
+    expect(screen.getByText('Chrome didn’t grant access.')).toBeTruthy()
+    expect(getTab).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+    getTab.mockResolvedValueOnce({ id: 11, url: media.mediaUrl })
+    fireEvent.click(allow)
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledExactlyOnceWith({
+        action: 'check-video-tab',
+        tabId: 11,
+        episode: s.room.episode,
+        page: media.mediaId,
+      }),
+    )
+    expect(getTab).toHaveBeenCalledExactlyOnceWith(11)
+    expect(request).toHaveBeenCalledWith({ origins: ['https://www.youtube.com/*'] })
+  })
+
+  it('keeps the panel open when Chrome withholds a toolbar grant during navigation', async () => {
+    const s = sample()
+    s.scanTab = 11
+    s.opening = true
+    s.accessOrigin = new URL(media.mediaUrl).origin
+    tabs.mockResolvedValue([{ id: 11, windowId: 3, status: 'loading' }])
+    const panel = render(<Attachment session={s} run={run} />)
+    await screen.findByText(/wait for the page to load/i)
+    const notify = messages.addListener.mock.calls[0]?.[0] as (
+      message: object,
+      sender: object,
+    ) => void
+    const click = { to: 'picker', tabId: 11, windowId: 3, readable: false }
+    await act(async () => notify(click, { id: 'extension' }))
+    expect(closePanel).not.toHaveBeenCalled()
+    tabs.mockResolvedValue([{ id: 11, windowId: 3, status: 'complete' }])
+    const refresh = activated.addListener.mock.calls[0]?.[0] as () => void
+    act(() => refresh())
+    expect(await screen.findByText(/toolbar again/)).toBeTruthy()
+
+    // The URL can become visible just before the grant's message arrives.
+    tabs.mockResolvedValue([{ id: 11, windowId: 3, url: media.mediaUrl }])
+    await act(async () => refresh())
+    await act(async () => notify({ ...click, readable: true }, { id: 'extension' }))
+    expect(closePanel).not.toHaveBeenCalled()
+    panel.rerender(<Attachment session={{ ...s, opening: false }} run={run} />)
+    await act(async () => notify({ ...click, readable: true }, { id: 'extension' }))
+    expect(closePanel).toHaveBeenCalledExactlyOnceWith({ windowId: 3 })
+    expect(request).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+  })
+
+  it('does not ask for another grant while a previously allowed site loads', async () => {
+    contains.mockResolvedValueOnce(true)
+    const s = sample()
+    s.opening = true
+    s.accessOrigin = new URL(media.mediaUrl).origin
+    render(<Attachment session={s} run={run} />)
+    await act(async () => {
+      await contains.mock.results[0]?.value
+    })
+    expect(screen.getByText('Opening video…')).toBeTruthy()
+    expect(screen.queryByText(/toolbar|Site access needed|Always allow/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(run).toHaveBeenCalledExactlyOnceWith({ action: 'cancel-scan' })
+    expect(request).not.toHaveBeenCalled()
   })
 
   it('explains what joining shares before sending anything', () => {
@@ -539,10 +689,15 @@ describe('panel controls', () => {
 
   it('keeps the player grant separate from a toolbar grant', async () => {
     const s = sample()
+    s.scanTab = 11
     s.scanHosts = ['https://player.example/*']
     request.mockRejectedValueOnce(new Error('Unavailable'))
     render(<Attachment session={s} run={run} />)
-    fireEvent.click(screen.getByText('Allow player on player.example'))
+    const help = screen.getByText('Video missing?')
+    expect(help.parentElement?.hasAttribute('open')).toBe(false)
+    fireEvent.click(help)
+    expect(screen.getByText(/Chrome remembers this choice/)).toBeTruthy()
+    fireEvent.click(screen.getByText('Always allow on player.example'))
     expect((await screen.findByRole('status')).textContent).toContain('this player')
     expect(run).not.toHaveBeenCalled()
   })
@@ -550,22 +705,28 @@ describe('panel controls', () => {
   it('requests only the chosen frame origin and rescans only after approval', async () => {
     const s = sample()
     s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: false }
+    s.scanTab = 11
     s.scanHosts = ['https://player.example/*']
     request.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    getTab.mockResolvedValueOnce({ id: 11, url: media.mediaUrl })
     render(<Attachment session={s} run={run} />)
-    const allow = screen.getByRole('button', { name: 'Allow player on player.example' })
+    fireEvent.click(screen.getByText('Video missing?'))
+    const allow = screen.getByRole('button', { name: 'Always allow on player.example' })
     fireEvent.click(allow)
     expect((await screen.findByRole('status')).textContent).toContain('declined')
     expect(run).not.toHaveBeenCalled()
     fireEvent.click(allow)
     await waitFor(() =>
       expect(run).toHaveBeenCalledExactlyOnceWith({
-        action: 'attach',
-        tabId: 10,
+        action: 'check-video-tab',
+        tabId: 11,
+        episode: s.room.episode,
+        frame: 'https://player.example/*',
         page: media.mediaId,
       }),
     )
     expect(request).toHaveBeenCalledWith({ origins: ['https://player.example/*'] })
+    expect(getTab).toHaveBeenCalledExactlyOnceWith(11)
   })
 
   it('identifies an automatic break without offering to hold or align to the ad', () => {
@@ -587,6 +748,9 @@ describe('panel controls', () => {
 
   it('disables shared playback when locked and keeps local alignment independent', () => {
     const s = sample()
+    s.selected = attachedPlayer()
+    s.playbackReady = true
+    s.playerState = 'ready'
     s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: true }
     s.room.locked = true
     s.host = false
@@ -607,6 +771,10 @@ describe('panel controls', () => {
 
   it('preserves two forward clicks without waiting for a fresh panel snapshot', () => {
     const s = sample()
+    s.selected = attachedPlayer()
+    s.playbackReady = true
+    s.playerState = 'ready'
+    const target = { episode: s.room.episode, generation: s.selected.generation }
     s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: false }
     s.current = 4
     render(<Watch session={s} run={run} />)
@@ -614,8 +782,8 @@ describe('panel controls', () => {
     fireEvent.click(next)
     fireEvent.click(next)
     expect(run.mock.calls.slice(-2)).toEqual([
-      [{ action: 'skip', value: 10 }],
-      [{ action: 'skip', value: 10 }],
+      [{ target, action: 'skip', value: 10 }],
+      [{ target, action: 'skip', value: 10 }],
     ])
   })
 
@@ -649,19 +817,26 @@ describe('panel controls', () => {
 
   it('handles keyboard seeking, backward steps, replay and a long duration', () => {
     const s = sample()
+    s.selected = attachedPlayer()
+    s.playbackReady = true
+    s.playerState = 'ready'
+    const target = { episode: s.room.episode, generation: s.selected.generation }
     s.room.members.two = { ...s.room.members.one!, name: 'Ben', host: false, state: 'ended' }
     s.current = 4
     const ui = render(<Watch session={s} run={run} />)
     fireEvent.click(screen.getByLabelText('Back 10 seconds'))
-    expect(run).toHaveBeenLastCalledWith({ action: 'skip', value: -10 })
+    expect(run).toHaveBeenLastCalledWith({ target, action: 'skip', value: -10 })
     const slider = screen.getByRole('slider')
     fireEvent.change(slider, { target: { value: '86' } })
     fireEvent.keyUp(slider, { key: 'ArrowRight' })
-    expect(run).toHaveBeenLastCalledWith({ action: 'seek', value: 86 })
+    expect(run).toHaveBeenLastCalledWith({ target, action: 'seek', value: 86 })
     s.room.members.one!.state = 'ended'
     ui.rerender(<Watch session={s} run={run} />)
     fireEvent.click(screen.getByLabelText('Replay episode'))
-    expect(run.mock.calls.slice(-2)).toEqual([[{ action: 'seek', value: 0 }], [{ action: 'play' }]])
+    expect(run.mock.calls.slice(-2)).toEqual([
+      [{ target, action: 'seek', value: 0 }],
+      [{ target, action: 'play' }],
+    ])
     expect(formatTime(7384.3)).toBe('2:03:04')
   })
 

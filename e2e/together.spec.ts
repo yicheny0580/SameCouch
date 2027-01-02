@@ -27,7 +27,7 @@ test('a late viewer catches up once, either viewer can pause, and host-only play
   await expect(panel.getByTestId('connected')).toBeVisible()
   await expect(panel.getByTestId('attached')).toHaveCount(0)
   await expect(mia.video).toHaveJSProperty('paused', false)
-  await panel.getByRole('button', { name: 'Attach my video' }).click()
+  await panel.getByRole('button', { name: /Sync this tab/ }).click()
   await expect.poll(() => position(sam.video)).toBeGreaterThan(75)
   await expectTogether(mia, sam)
 

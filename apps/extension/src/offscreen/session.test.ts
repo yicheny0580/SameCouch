@@ -303,8 +303,8 @@ describe('following explicit host shares', () => {
     session.handle({ type: 'tab', tabId: 2, event: 'visible', page: next })
     vi.advanceTimersByTime(12_000)
     expect(session.view()).toMatchObject({ opening: true, searching: true })
-    expect(session.view().notice).toBeUndefined()
-    await session.action({ action: 'reopen' })
+    expect(session.view().notice).toMatch(/Start the video/)
+    await session.action({ action: 'reopen', episode: session.room.episode })
     expect(effects.route.mock.calls.some(([m]) => m.type === 'open')).toBe(false)
     session.selection.found(
       { tabId: 2, frameId: 0, documentId: 'late' },
@@ -334,6 +334,99 @@ describe('following explicit host shares', () => {
 })
 
 describe('room-to-player coordination', () => {
+  it('rejects stale controls after close, rebind, or episode change, even with a ready room snapshot', async () => {
+    const { session, episode, report } = setup()
+    const target = { generation: session.selection.current!.generation, episode }
+    const controls = async (binding: typeof target) => {
+      await session.action({ action: 'play', target: binding })
+      await session.action({ action: 'pause', target: binding })
+      await session.action({ action: 'seek', value: 18, target: binding })
+      await session.action({ action: 'skip', value: 10, target: binding })
+      await session.action({ action: 'rate', value: 2, target: binding })
+      expect(wire.sent.filter((op) => op.kind !== 'presence')).toEqual([])
+    }
+    session.handle({ type: 'tab', tabId: video.tabId, event: 'closed' })
+    await controls(target)
+    session.selection.bind({ ...video, documentId: 'replacement' })
+    const current = { generation: session.selection.current!.generation, episode }
+    expect(current.generation).not.toBe(target.generation)
+    report({ state: 'buffering' })
+    expect(session.view().playbackReady).toBe(false)
+    await controls(current)
+    report()
+    expect(session.view().playbackReady).toBe(true)
+    await controls(target)
+    await controls({ ...current, episode: episode + 1 })
+    await session.action({ action: 'skip', value: 10, target: current })
+    expect(wire.sent.at(-1)).toEqual({ kind: 'skip', episode, delta: 10 })
+  })
+
+  it('only requests a local start and ignores its confirmation after a newer room command', async () => {
+    const { session, peer, episode, report, route } = setup()
+    peer()
+    wire.deliver({ kind: 'pause', episode }, friend)
+    const anchorRev = session.room.anchor!.rev
+    const target = { generation: session.selection.current!.generation, episode }
+    await session.action({ action: 'play', target })
+    expect(route.mock.lastCall?.[0]).toMatchObject({
+      type: 'driver',
+      message: { type: 'sync', startHere: true, playing: false, anchorRev },
+    })
+    expect(wire.sent).toEqual([])
+    wire.deliver({ kind: 'seek', episode, position: 105 }, friend)
+    report({ action: 'play', anchorRev })
+    expect(wire.sent).toEqual([])
+    report({ action: 'play', anchorRev: session.room.anchor!.rev })
+    expect(wire.sent).toEqual([{ kind: 'play', episode }])
+  })
+
+  it('a delayed site grant can resume only the matching open tab, page and episode', async () => {
+    const { session, route, episode } = setup()
+    session.handle({ type: 'tab', tabId: video.tabId, event: 'closed' })
+    async function open() {
+      await session.action({ action: 'reopen', episode })
+      const result = route.mock.lastCall?.[0]
+      if (result?.type !== 'open') throw new Error('Expected the shared video to open')
+      session.handle({ type: 'opened', roomId: session.id, request: result.request, tabId: 21 })
+      expect(session.view().accessOrigin).toBeUndefined()
+      vi.advanceTimersByTime(1300)
+      expect(session.view().accessOrigin).toBe(new URL(page).origin)
+    }
+    const grant = { action: 'check-video-tab', tabId: 21, episode, page: 'web:' + page } as const
+    const scans = () => route.mock.calls.filter(([m]) => m.type === 'inject' && m.tabId === 21)
+    await open()
+    await session.action({ ...grant, tabId: 22 })
+    await session.action({ ...grant, episode: episode + 1 })
+    expect(session.view().opening).toBe(true)
+    await session.action({ action: 'cancel-scan' })
+    await session.action(grant)
+    expect(session.view().opening).toBe(false)
+    await open()
+    await session.action({ ...grant, page: 'web:' + next })
+    expect(scans()).toHaveLength(0)
+    expect(session.view().opening).toBe(false)
+    await open()
+    await session.action(grant)
+    await session.action(grant)
+    expect(scans()).toHaveLength(1)
+    expect(session.view().accessOrigin).toBeUndefined()
+    expect(session.view().searching).toBe(true)
+    const frame = 'https://player.example/*'
+    session.selection.permissions(21, [frame])
+    await session.action({ ...grant, frame, page: 'web:' + next })
+    await session.action({ ...grant, frame, tabId: 22 })
+    await session.action({ ...grant, frame: 'https://other.example/*' })
+    expect(scans()).toHaveLength(1)
+    await session.action({ ...grant, frame })
+    await session.action({ ...grant, frame })
+    expect(scans()).toHaveLength(2)
+    expect(session.view().opening).toBe(true)
+    session.selection.permissions(21, [frame])
+    await session.action({ action: 'cancel-scan' })
+    await session.action({ ...grant, frame })
+    expect(scans()).toHaveLength(2)
+  })
+
   it('keeps playback strain private and scopes a local catch-up to the current player', async () => {
     const { session, report, route, episode } = setup()
     const generation = session.selection.current!.generation
@@ -550,7 +643,7 @@ describe('room-to-player coordination', () => {
     const { session, route, episode } = setup()
     session.handle({ type: 'tab', tabId: 2, event: 'closed' })
     async function request(expected = page) {
-      await session.action({ action: 'reopen' })
+      await session.action({ action: 'reopen', episode: session.room.episode })
       const result = route.mock.lastCall?.[0]
       if (result?.type !== 'open') throw new Error('Expected the user-approved tab request')
       expect(result.url).toBe(expected)
@@ -559,7 +652,7 @@ describe('room-to-player coordination', () => {
     const first = await request()
     expect(session.view().opening).toBe(true)
     const calls = route.mock.calls.length
-    await session.action({ action: 'reopen' })
+    await session.action({ action: 'reopen', episode: session.room.episode })
     expect(route).toHaveBeenCalledTimes(calls)
     await session.action({ action: 'pick', tabId: 15 })
     session.handle(first)
@@ -590,9 +683,9 @@ describe('room-to-player coordination', () => {
     session.handle({ type: 'tab', tabId: 11, event: 'visible', page: next })
     vi.advanceTimersByTime(3000)
     expect(session.view().opening).toBe(true)
-    expect(session.view().notice).toBeUndefined()
+    expect(session.view().notice).toMatch(/Start the video/)
     const count = route.mock.calls.length
-    await session.action({ action: 'reopen' })
+    await session.action({ action: 'reopen', episode: session.room.episode })
     expect(route).toHaveBeenCalledTimes(count)
     vi.advanceTimersByTime(58_000)
     expect(session.view().opening).toBe(false)

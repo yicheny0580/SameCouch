@@ -51,7 +51,7 @@ export class Selection {
   private offerKey?: string
   private reading?: Player
   private readonly alternatives = new Map<string, string>()
-  private waitingForPage = false
+  private waitingForPage?: 'loading' | 'access'
   private retriedAccess = false
 
   constructor(private readonly effects: SelectionEffects) {}
@@ -69,6 +69,9 @@ export class Selection {
   // kinds of shared link pending until we bind, ask for a choice or give up.
   get opening() {
     return this.scanTab !== undefined && (this.mode === 'open' || this.mode === 'follow-host')
+  }
+  get needsSiteAccess() {
+    return this.opening && this.waitingForPage === 'access'
   }
   get following() {
     if (this.mode !== 'follow-host' || this.scanTab === undefined || !this.expectedPage) return
@@ -117,11 +120,11 @@ export class Selection {
     this.scanTab = tabId
     this.mode = mode
     this.expectedPage = mediaId
-    this.waitingForPage = true
+    this.waitingForPage = 'loading'
     this.limitScan()
     this.effects.notice()
     this.timeout = setTimeout(() => {
-      this.effects.notice('Click SameCouch in the video tab’s toolbar to sync.')
+      this.waitingForPage = 'access'
       this.effects.changed()
     }, 1200)
     this.effects.changed()
@@ -141,18 +144,20 @@ export class Selection {
 
   // Resuming the same request must not give it another minute of discovery.
   private startSearch(tabId: number) {
-    this.waitingForPage = false
+    this.waitingForPage = undefined
     clearTimeout(this.timeout)
     this.searching = true
     this.limitScan()
     this.effects.notice()
-    if (!this.opening) {
-      this.timeout = setTimeout(() => {
+    this.timeout = setTimeout(() => {
+      if (this.opening) {
+        this.effects.notice('Start the video on this page to sync.')
+      } else {
         this.searching = false
-        this.effects.notice('No player yet. Start the video or allow its frame, then try again.')
-        this.effects.changed()
-      }, 2500)
-    }
+        this.effects.notice('No player yet. Start the video, then try again.')
+      }
+      this.effects.changed()
+    }, 2500)
     this.effects.inject(tabId)
     this.effects.changed()
   }
@@ -251,7 +256,7 @@ export class Selection {
         !this.retriedAccess
       ) {
         this.retriedAccess = true
-        this.waitingForPage = true
+        this.waitingForPage = 'loading'
         this.searching = false
         clearTimeout(this.timeout)
       } else this.endSearch()
@@ -278,20 +283,42 @@ export class Selection {
     this.effects.changed()
   }
 
+  // A delayed permission prompt can resume the original scan only. In particular,
+  // granting an embedded site must never start a new share on the focused tab.
+  recheckAccess(tabId: number, page: string, frame?: string) {
+    if (frame === undefined) {
+      if (this.needsSiteAccess) this.confirmPage(tabId, page)
+    } else if (
+      this.requested &&
+      !this.waitingForPage &&
+      !this.sharing &&
+      this.scanTab === tabId &&
+      this.expectedPage === page &&
+      this.hosts.includes(frame)
+    ) {
+      this.hosts = this.hosts.filter((host) => host !== frame)
+      this.startSearch(tabId)
+    }
+  }
+
+  private confirmPage(tabId: number, mediaId: string) {
+    if (!this.waitingForPage || this.scanTab !== tabId) return
+    if (mediaId === this.expectedPage) this.startSearch(tabId)
+    else {
+      this.endSearch()
+      this.effects.notice('The tab opened a different page. Choose a video.')
+      this.effects.changed()
+    }
+  }
+
   page(
     tabId: number,
     event: 'closed' | 'discarded' | 'reloading' | 'visible' | 'scan',
     page?: string,
   ) {
     if (this.waitingForPage && tabId === this.scanTab) {
-      if (event === 'visible' && page) {
-        if (canonicalMediaId(page) === this.expectedPage) this.startSearch(tabId)
-        else {
-          this.endSearch()
-          this.effects.notice('The tab opened a different page. Choose a video.')
-          this.effects.changed()
-        }
-      } else if (event === 'closed' || event === 'discarded') this.cancelScan()
+      if (event === 'visible' && page) this.confirmPage(tabId, canonicalMediaId(page))
+      else if (event === 'closed' || event === 'discarded') this.cancelScan()
       return
     }
     if (event === 'scan') {
@@ -305,7 +332,7 @@ export class Selection {
         const resume = event === 'reloading' && this.canResume && this.mode !== 'pick'
         this.forgetDocument()
         if (resume) {
-          this.waitingForPage = true
+          this.waitingForPage = 'loading'
           this.searching = true
         } else this.endSearch()
         this.effects.changed()
@@ -644,7 +671,7 @@ export class Selection {
     this.highlight()
     this.offerKey = undefined
     this.reading = undefined
-    this.waitingForPage = false
+    this.waitingForPage = undefined
     this.retriedAccess = false
     this.cancel()
     this.scanTab = undefined

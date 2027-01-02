@@ -69,11 +69,15 @@ export type Intent =
   | { action: 'share'; tabId: number; episode: number; page?: string }
   | { action: 'select'; player: string; share?: boolean; episode: number }
   | { action: 'highlight'; player?: string }
-  | { action: 'reopen' }
+  | { action: 'reopen'; episode: number }
+  | { action: 'check-video-tab'; tabId: number; episode: number; page: string; frame?: string }
+  | ({ target: { episode: number; generation: number } } & (
+      | { action: 'play' | 'pause' }
+      | { action: 'seek' | 'rate'; value: number }
+      | { action: 'skip'; value: -10 | 10 }
+    ))
   | {
       action:
-        | 'play'
-        | 'pause'
         | 'continue'
         | 'hold'
         | 'align'
@@ -83,10 +87,9 @@ export type Intent =
         | 'match-next'
         | 'decline-next'
     }
-  | { action: 'rate' | 'seek' | 'offset'; value: number }
+  | { action: 'offset'; value: number }
   | { action: 'set-offset'; value: number; generation: number; episode: number }
   | { action: 'match-time'; generation: number; episode: number }
-  | { action: 'skip'; value: -10 | 10 }
   | { action: 'couch' | 'lock' | 'follow' | 'follow-host' | 'precise'; on: boolean }
   | { action: 'chat' | 'reaction' | 'name'; value: string }
 export interface PanelMessage {
@@ -132,6 +135,9 @@ export interface SessionView {
   connectedAt: number
   presence: Presence
   selected?: Selected
+  /** A room snapshot alone cannot establish that this browser has a playable video. */
+  playbackReady: boolean
+  playerState?: Report['state']
   candidates: Player[]
   scanTab?: number
   scanHosts: string[]
@@ -151,6 +157,7 @@ export interface SessionView {
   precise: boolean
   syncIssue?: Report['syncIssue']
   reopenHost?: string
+  accessOrigin?: string
   proposed?: Media
   alternative?: Media
   confirmedNext?: boolean

@@ -19,7 +19,7 @@ export interface Report {
   generation: number
   episode: number
   holdRev?: number
-  /** Revision of the running clock when this player paused. */
+  /** Revision of the room clock when the local action began. */
   anchorRev?: number
   time: number
   rate: number
@@ -53,6 +53,8 @@ export interface DriverSync {
   precise?: boolean
   /** One explicit jump to the current room time on this player only. */
   matchTime?: boolean
+  /** A panel Play must start this copy before it can start another viewer. */
+  startHere?: boolean
 }
 export type DriverMessage =
   | DriverSync

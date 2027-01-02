@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import type { ToolbarClick } from '../shared'
+import { useEffect, useEffectEvent, useState } from 'react'
+import type { SessionView, ToolbarClick } from '../shared'
 import { currentTab, type ActiveTab } from './api'
 
 export async function closePanel(windowId: number) {
@@ -12,17 +12,22 @@ export async function closePanel(windowId: number) {
 
 // A side panel can outlive the toolbar grant that opened it. A new tab on
 // the very same site doesn't inherit the previous tab's temporary access.
-export function useActiveTab() {
+export function useActiveTab(session?: SessionView) {
   const [activeTab, set] = useState<ActiveTab>()
+  const needsGrant = useEffectEvent(
+    (tabId: number) => session?.opening && !session.searching && session.scanTab === tabId,
+  )
   useEffect(() => {
     let latest = 0
     let previous: ActiveTab | undefined
+    let retryTab: number | undefined
     function refresh() {
       const request = ++latest
       void currentTab().then((tab) => {
         if (latest !== request) return
+        if (tab.readable || retryTab !== tab.video.tabId) retryTab = undefined
         previous = tab
-        set(tab)
+        set({ ...tab, retryGrant: retryTab !== undefined })
       })
     }
     function updated(_id: number, changes: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) {
@@ -32,6 +37,13 @@ export function useActiveTab() {
     function toolbar(message: ToolbarClick, sender: chrome.runtime.MessageSender) {
       if (sender.id !== chrome.runtime.id || sender.tab || message?.to !== 'picker') return
       if (previous && previous.windowId !== message.windowId) return
+      // A fast click can reach Chrome before navigation commits. Chrome may
+      // withhold the URL even on that click, or reveal it before this message.
+      if (needsGrant(message.tabId)) {
+        if (!message.readable) retryTab = message.tabId
+        refresh()
+        return
+      }
       // A click that reveals a new tab is a grant. Keep the panel and its
       // draft intact. A repeat click hides the panel without leaving the room.
       if (

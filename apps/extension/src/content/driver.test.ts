@@ -71,6 +71,29 @@ function binding(overrides: Partial<DriverSync> = {}) {
 }
 
 describe('selected player', () => {
+  it('a panel start waits for motion, recovers a denied play and cancels on a new seek', async () => {
+    const { driver, video, reports, goal } = binding()
+    vi.mocked(video.play).mockRejectedValue(new DOMException('Gesture needed', 'NotAllowedError'))
+    driver.update({ ...goal, startHere: true })
+    await vi.advanceTimersByTimeAsync(250)
+    driver.tick()
+    expect(video.play).toHaveBeenCalledTimes(2)
+    expect(reports.at(-1)).toMatchObject({ state: 'blocked', detail: 'Click to play on the video' })
+    expect(document.querySelector('[data-samecouch-prompt]')).toBeTruthy()
+    driver.update({ ...goal, at: Date.now(), anchorRev: 2, seekRev: 2, target: 80 })
+    expect(document.querySelector('[data-samecouch-prompt]')).toBeNull()
+    expect(reports.some((r) => r.action)).toBe(false)
+  })
+
+  it('a resolved play without progress cannot send Play or outlive its deadline', async () => {
+    const { driver, video, goal, reports } = binding()
+    driver.update({ ...goal, startHere: true })
+    await vi.advanceTimersByTimeAsync(8050)
+    driver.tick()
+    expect(video.paused).toBe(true)
+    expect(reports.some((r) => r.action)).toBe(false)
+  })
+
   it('keeps slow playback running, then offers one local jump without asking the room to wait', async () => {
     const { driver, video, reports, goal } = binding({ playing: true, target: 0, precise: true })
     await vi.advanceTimersByTimeAsync(0)
@@ -506,6 +529,84 @@ describe('native controls', () => {
     }
     return { ...bound, fire, actions: () => bound.reports.filter((r) => r.action) }
   }
+
+  function loading() {
+    const local = controls()
+    local.state.readyState = 0
+    const goal = { ...local.goal, target: 41, seekRev: 2, anchorRev: 2, at: Date.now() }
+    local.driver.update(goal)
+    return { ...local, goal }
+  }
+
+  it.each([true, false])(
+    'a local Play on the website clears a blocked autoplay without sending a new command (control %s)',
+    async (control) => {
+      const { video, driver, state, goal, reports, fire, actions } = controls()
+      vi.mocked(video.play).mockRejectedValue(new DOMException('Gesture needed', 'NotAllowedError'))
+      driver.update({ ...goal, at: Date.now(), playing: true, control, anchorRev: 2 })
+      await vi.advanceTimersByTimeAsync(250)
+      driver.tick()
+      expect(reports.at(-1)?.state).toBe('blocked')
+      expect(document.querySelector('[data-samecouch-prompt]')).toBeTruthy()
+      fire('click')
+      state.paused = false
+      fire('play')
+      video.currentTime += 0.25
+      fire('playing')
+      vi.advanceTimersByTime(170)
+      driver.tick()
+      expect(document.querySelector('[data-samecouch-prompt]')).toBeNull()
+      expect(reports.at(-1)?.state).toBe('ready')
+      expect(actions()).toEqual([])
+    },
+  )
+
+  it('keeps a native Play through metadata and initial alignment without treating the seek as playback', () => {
+    const { fire, driver, video, state, actions } = loading()
+    fire('click')
+    state.paused = false
+    fire('play')
+    state.readyState = 1
+    driver.tick()
+    expect(video.currentTime).toBe(41)
+    state.readyState = 4
+    driver.tick()
+    vi.advanceTimersByTime(60)
+    expect(actions()).toEqual([])
+    video.currentTime = 41.08
+    driver.tick()
+    driver.tick()
+    expect(actions()).toMatchObject([{ action: 'play', time: 41.08, anchorRev: 2 }])
+    expect(video.pause).not.toHaveBeenCalled()
+    expect(video.play).not.toHaveBeenCalled()
+  })
+
+  it.each(['autoplay', 'click only', 'pause', 'seek', 'lock', 'ad', 'detach'])(
+    'does not publish a startup action after %s',
+    (why) => {
+      const { fire, driver, video, state, goal, actions } = loading()
+      if (why !== 'autoplay') fire('click')
+      if (why !== 'click only') {
+        state.paused = false
+        fire('play')
+      }
+      if (why === 'pause') {
+        state.paused = true
+        fire('pause')
+      }
+      if (why === 'seek') driver.update({ ...goal, anchorRev: 3, seekRev: 3, target: 30 })
+      if (why === 'lock') driver.update({ ...goal, control: false })
+      if (why === 'ad') state.duration = 15
+      if (why === 'detach') driver.close(true)
+      state.readyState = 4
+      driver.tick()
+      video.currentTime += 0.1
+      vi.advanceTimersByTime(300)
+      driver.tick()
+      expect(actions()).toEqual([])
+      expect(video.play).not.toHaveBeenCalled()
+    },
+  )
 
   it('publishes only the final position of a drag even when the last move precedes release', () => {
     const { fire, video, driver, actions } = controls()

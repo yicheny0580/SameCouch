@@ -53,6 +53,12 @@ export class Autoplay {
     this.prompt = undefined
   }
 
+  dismissPrompt(): void {
+    this.hidePrompt()
+    this.denied = false
+    this.starts = undefined
+  }
+
   private askForClick(label: string): void {
     this.hidePrompt()
     const button = document.createElement('button')
@@ -77,9 +83,7 @@ export class Autoplay {
     button.addEventListener('click', (event) => {
       if (!event.isTrusted || this.closed || !this.ownsMedia()) return
       event.stopPropagation()
-      this.hidePrompt()
-      this.denied = false
-      this.starts = undefined
+      this.dismissPrompt()
       if (this.temporaryMute) this.video.muted = false
       this.temporaryMute = false
       if (this.shouldPlay() && this.video.paused) void this.play()

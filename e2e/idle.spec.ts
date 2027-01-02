@@ -90,7 +90,10 @@ test('a locked guest can keep a paused room open for everyone without starting p
     await expect.poll(() => badge(viewer)).toBe('')
     await expect(viewer.getByTestId('connected')).toBeVisible()
   }
+  await expect(panel.getByTestId('play')).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Sync this tab' }).click()
   await expect(panel.getByTestId('play')).toBeDisabled()
+  await expect(panel.getByText('Only the host can control playback.')).toBeVisible()
   await expect(mia.video).toHaveJSProperty('paused', true)
 })
 

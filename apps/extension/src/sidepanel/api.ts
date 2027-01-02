@@ -23,7 +23,14 @@ export function listen(update: (snapshot: PanelState) => void) {
 }
 
 export type VideoTab = { tabId: number; page?: string }
-export type ActiveTab = { video: VideoTab; origin?: string; windowId?: number; readable: boolean }
+export type ActiveTab = {
+  video: VideoTab
+  origin?: string
+  windowId?: number
+  readable: boolean
+  loading: boolean
+  retryGrant?: boolean
+}
 
 export function videoSite(url: string) {
   const site = URL.parse(url)
@@ -57,7 +64,11 @@ export async function currentTab(): Promise<ActiveTab> {
       : (await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []))[0]
   const tabId = tab?.id ?? -1
   const page = videoPage(tab?.url)
-  const scope = { windowId: tab?.windowId, readable: !!tab?.url }
+  const scope = {
+    windowId: tab?.windowId,
+    readable: !!tab?.url,
+    loading: tab?.status === 'loading',
+  }
   return tabId >= 0 && tab?.url && page
     ? { ...scope, video: { tabId, page }, origin: new URL(tab.url).origin }
     : { ...scope, video: { tabId } }
